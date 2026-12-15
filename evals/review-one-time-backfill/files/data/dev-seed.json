@@ -1,0 +1,12 @@
+{
+  "bikes": [
+    { "id": 1, "name": "CB400", "status": 4 },
+    { "id": 2, "name": "SR400", "status": 3 },
+    { "id": 3, "name": "Ninja 250", "status": 1 },
+    { "id": 4, "name": "MT-07", "status": 2 }
+  ],
+  "invoices": [
+    { "id": 10, "bikeId": 1, "deliveryDate": "2026-10-02", "cancelled": false },
+    { "id": 11, "bikeId": 2, "deliveryDate": "2026-12-20", "cancelled": false }
+  ]
+}
