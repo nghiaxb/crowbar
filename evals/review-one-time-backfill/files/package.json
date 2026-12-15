@@ -1,0 +1,1 @@
+{ "name": "bike-inventory", "private": true, "scripts": { "test": "node --test test/" } }

@@ -1,6 +1,7 @@
 // Runs the eval cases with and without the plugin through `claude -p`, grades each run with a
 // second `claude -p` against the case's graders, and prints score, cost and time per arm.
 // For machines where `claude plugin eval` refuses shell tools (no sandbox, as on Windows).
+// A case may set `model:` in prompt.md to run on another model, e.g. one that skips checks more often.
 // Usage: node scripts/run-evals.js [case ...] [--runs N] [--jobs N] [--arms with,without,name=plugin-dir]
 // An arm is `with` (this plugin), `without` (no plugin) or `name=dir` (another plugin, to compare against).
 // A case is a folder name under evals/, or a path to a case folder kept elsewhere (a private repo's).
@@ -68,6 +69,7 @@ function loadCase(arg) {
     maxTurns: meta.max_turns || "30",
     timeoutMs: Number(meta.timeout_seconds || 600) * 1000,
     tools: meta.allowed_tools || [],
+    model: meta.model || null,
   };
 }
 
@@ -81,10 +83,11 @@ function run(file, args, { input = "", ...opts }) {
 }
 
 // The prompt goes in on stdin: a long one passed as an argument overflows the Windows command line.
-function claude(prompt, { cwd, tools, maxTurns, timeoutMs, plugin }) {
+function claude(prompt, { cwd, tools, maxTurns, timeoutMs, plugin, model }) {
   const args = ["-p", "--output-format", "stream-json", "--verbose", "--max-turns", String(maxTurns),
     "--no-session-persistence", "--setting-sources", "project", "--allowedTools", ...tools];
   if (plugin) args.push("--plugin-dir", plugin);
+  if (model) args.push("--model", model);
   return run(claudeBin, args, { cwd, timeout: timeoutMs, input: prompt });
 }
 
@@ -156,7 +159,7 @@ async function runOne(c, arm, n, outDir) {
     const scaffold = await run(bash, [path.join(c.dir, "place-files.sh").replace(/\\/g, "/")], { cwd: work });
     if (scaffold.error) throw new Error(`scaffold failed: ${scaffold.stderr || scaffold.error.message}`);
 
-    const out = await claude(c.prompt, { cwd: work, tools: c.tools, maxTurns: c.maxTurns, timeoutMs: c.timeoutMs, plugin: arm.plugin });
+    const out = await claude(c.prompt, { cwd: work, tools: c.tools, maxTurns: c.maxTurns, timeoutMs: c.timeoutMs, plugin: arm.plugin, model: c.model });
     const { steps, result } = readTranscript(out.stdout);
     const graded = await grade(c, work, result && result.result, steps);
 
