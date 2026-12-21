@@ -1,0 +1,1 @@
+{ "name": "group-board", "private": true, "type": "commonjs", "scripts": { "lint": "node -e \"\"" } }
