@@ -6,7 +6,7 @@
     {
       "name": "crowbar",
       "source": "./",
-      "description": "Trace the data, change in one sweep, verify against an independent source.",
+      "description": "Makes coding agents fix the root cause instead of stacking patches. Rules and skills for review, debugging and planning.",
       "category": "productivity"
     }
   ]
