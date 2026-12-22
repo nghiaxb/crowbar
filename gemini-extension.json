@@ -1,6 +1,6 @@
 {
   "name": "crowbar",
   "version": "0.2.7",
-  "description": "Engineering discipline for coding agents: trace the data, change in one sweep, verify against an independent source.",
+  "description": "Makes coding agents fix the root cause instead of stacking patches. Rules and skills for review, debugging and planning.",
   "contextFileName": "skills/crowbar/SKILL.md"
 }
