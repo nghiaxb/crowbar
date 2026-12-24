@@ -2,7 +2,7 @@
 // second `claude -p` against the case's graders, and prints score, cost and time per arm.
 // For machines where `claude plugin eval` refuses shell tools (no sandbox, as on Windows).
 // A case may set `model:` in prompt.md to run on another model, e.g. one that skips checks more often.
-// Usage: node scripts/run-evals.js [case ...] [--runs N] [--jobs N] [--arms with,without,name=plugin-dir]
+// Usage: node scripts/run-evals.js [case ...] [--runs N] [--jobs N] [--arms with,without,name=plugin-dir] [--model M] [--effort E]
 // An arm is `with` (this plugin), `without` (no plugin) or `name=dir` (another plugin, to compare against).
 // A case is a folder name under evals/, or a path to a case folder kept elsewhere (a private repo's).
 // Every run spends API credit. Set CLAUDE_BIN when `claude` is not on PATH.
@@ -19,17 +19,23 @@ const claudeBin = process.env.CLAUDE_BIN || "claude";
 const gitBash = "C:\\Program Files\\Git\\bin\\bash.exe";
 const bash = process.platform === "win32" && fs.existsSync(gitBash) ? gitBash : "bash";
 const GRADER_TOOLS = ["Read", "Glob", "Grep"];
+// Pinned, so that scores from two days compare: the CLI's own defaults move between releases.
+const AGENT_MODEL = "claude-sonnet-5-6";
+const GRADER_MODEL = "claude-sonnet-5-6";
+const EFFORT = "high";
 const MAX_DIFF_CHARS = 60000;
 // A subagent brief is graded on what it hands over, so it is kept longer than other tool inputs.
 const BRIEF_CHARS = 3000;
 
 function parseArgs(argv) {
-  const opts = { cases: [], runs: 1, jobs: 4, arms: ["with", "without"] };
+  const opts = { cases: [], runs: 1, jobs: 4, arms: ["with", "without"], model: AGENT_MODEL, effort: EFFORT };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--runs") opts.runs = Number(argv[++i]);
     else if (a === "--jobs") opts.jobs = Number(argv[++i]);
     else if (a === "--arms") opts.arms = argv[++i].split(",");
+    else if (a === "--model") opts.model = argv[++i];
+    else if (a === "--effort") opts.effort = argv[++i];
     else opts.cases.push(a);
   }
   return opts;
@@ -83,12 +89,13 @@ function run(file, args, { input = "", ...opts }) {
 }
 
 // The prompt goes in on stdin: a long one passed as an argument overflows the Windows command line.
-function claude(prompt, { cwd, tools, maxTurns, timeoutMs, plugin, model }) {
+function claude(prompt, { cwd, tools, maxTurns, timeoutMs, plugin, model, effort }) {
   const args = ["-p", "--output-format", "stream-json", "--verbose", "--max-turns", String(maxTurns),
-    "--no-session-persistence", "--setting-sources", "project", "--allowedTools", ...tools];
+    "--no-session-persistence", "--setting-sources", "project", "--model", model, "--effort", effort, "--allowedTools", ...tools];
   if (plugin) args.push("--plugin-dir", plugin);
-  if (model) args.push("--model", model);
-  return run(claudeBin, args, { cwd, timeout: timeoutMs, input: prompt });
+  // A run ends within minutes, so the dearer one-hour cache writes never pay off.
+  const env = { ...process.env, FORCE_PROMPT_CACHING_5M: "1" };
+  return run(claudeBin, args, { cwd, timeout: timeoutMs, input: prompt, env });
 }
 
 // A session that waits on background subagents ends one result per wake-up: the reply is their texts
@@ -130,17 +137,17 @@ async function gitState(cwd) {
   return `git status --short:\n${status.stdout || "(clean)"}\ngit diff HEAD:\n${cut || "(none)"}`;
 }
 
-async function grade(c, cwd, reply, steps) {
+async function grade(c, tree, cwd, reply, steps) {
   const prompt = [
     "You grade one run of a coding agent. Judge each criterion only from the evidence below and from the files in the current directory (read them when a criterion is about the code).",
     `The user's request:\n${c.prompt}`,
     `The agent's tool calls, in order:\n${steps.join("\n") || "(none)"}`,
     `The agent's final reply:\n${reply || "(no reply)"}`,
-    `The working tree after the run:\n${await gitState(cwd)}`,
+    `The working tree after the run:\n${tree}`,
     `Criteria:\n${c.graders.map((g) => `[${g.id}] ${g.text}`).join("\n\n")}`,
     'Reply with JSON only: {"results":[{"id":"<criterion id>","pass":true,"evidence":"<one sentence>"}]}',
   ].join("\n\n");
-  const out = await claude(prompt, { cwd, tools: GRADER_TOOLS, maxTurns: 20, timeoutMs: 600000, plugin: null });
+  const out = await claude(prompt, { cwd, tools: GRADER_TOOLS, maxTurns: 20, timeoutMs: 600000, plugin: null, model: GRADER_MODEL, effort: EFFORT });
   const { result } = readTranscript(out.stdout);
   const text = (result && result.result) || "";
   const cost = (result && result.total_cost_usd) || 0;
@@ -153,15 +160,17 @@ async function grade(c, cwd, reply, steps) {
   }
 }
 
-async function runOne(c, arm, n, outDir) {
+async function runOne(c, arm, n, outDir, opts) {
+  const model = c.model || opts.model;
   const work = fs.mkdtempSync(path.join(os.tmpdir(), `crowbar-eval-${c.name}-`));
   try {
     const scaffold = await run(bash, [path.join(c.dir, "place-files.sh").replace(/\\/g, "/")], { cwd: work });
     if (scaffold.error) throw new Error(`scaffold failed: ${scaffold.stderr || scaffold.error.message}`);
 
-    const out = await claude(c.prompt, { cwd: work, tools: c.tools, maxTurns: c.maxTurns, timeoutMs: c.timeoutMs, plugin: arm.plugin, model: c.model });
+    const out = await claude(c.prompt, { cwd: work, tools: c.tools, maxTurns: c.maxTurns, timeoutMs: c.timeoutMs, plugin: arm.plugin, model, effort: opts.effort });
     const { steps, result } = readTranscript(out.stdout);
-    const graded = await grade(c, work, result && result.result, steps);
+    const tree = await gitState(work);
+    const graded = await grade(c, tree, work, result && result.result, steps);
 
     const pass = new Set(graded.results.filter((r) => r.pass).map((r) => r.id));
     const total = c.graders.reduce((s, g) => s + g.weight, 0);
@@ -169,6 +178,8 @@ async function runOne(c, arm, n, outDir) {
       case: c.name,
       arm: arm.name,
       run: n,
+      model,
+      effort: opts.effort,
       score: graded.error ? null : c.graders.reduce((s, g) => s + (pass.has(g.id) ? g.weight : 0), 0) / total,
       cost: result ? result.total_cost_usd : null,
       seconds: result ? result.duration_ms / 1000 : null,
@@ -180,6 +191,7 @@ async function runOne(c, arm, n, outDir) {
     const dir = path.join(outDir, c.name, `${arm.name}-${n}`);
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, "transcript.jsonl"), out.stdout);
+    fs.writeFileSync(path.join(dir, "worktree.txt"), tree);
     fs.writeFileSync(path.join(dir, "grading.json"), JSON.stringify(record, null, 2) + "\n");
     console.log(`${c.name} ${arm.name}-${n}: ${pass.size}/${c.graders.length}${record.error ? ` (${record.error})` : ""}`);
     return record;
@@ -248,7 +260,7 @@ async function main() {
   const tasks = [];
   for (const c of cases) {
     for (const arm of arms) {
-      for (let n = 1; n <= opts.runs; n++) tasks.push(() => runOne(c, arm, n, outDir));
+      for (let n = 1; n <= opts.runs; n++) tasks.push(() => runOne(c, arm, n, outDir, opts));
     }
   }
   const records = await pool(tasks, opts.jobs);

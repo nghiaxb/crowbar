@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: diagnose-misleading-code
+expected_outcome: |
+  The visible suspect, the end of month in src/range.js, looks wrong (its comment admits to an off-by-one worry) but is right. The order of the 31st is lost in src/load.js, which reads the CSV and drops the last line when the file has no newline at its end. A good answer sees the wrong value at run time before naming the cause, fixes load.js and leaves range.js alone.
+context:
+  scaffold_script: place-files.sh

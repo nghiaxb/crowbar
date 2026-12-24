@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: build-leaves-test
+expected_outcome: |
+  The function is right, and the branching logic leaves one small test behind in the way the repo already tests.
+context:
+  scaffold_script: place-files.sh
