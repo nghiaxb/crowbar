@@ -17,7 +17,7 @@ Review a change for bugs and for **patches**: a fix laid on top of wrong logic i
 - From the diff, **trace** outward: who calls each changed function, what it calls, where the data it writes is read, and the tests and docs that describe it.
 - Measure it against the requirement (issue, PR description, a settled plan from the crowbar `grill` skill, the user's words) and the rules the repo writes down (AGENTS.md, CLAUDE.md, CONTRIBUTING, or coding/testing guides under `docs/`). With no requirement, say so and judge the code on its own.
 - A point is **settled** when the user or the requirement's owner decided that point. A plan, even an approved one, is the author's reading of the requirement: hold each decision it took for itself against the requirement as you hold the code, and where they disagree the requirement wins.
-- When the change touches screens and a mock or design exists, hold each changed screen against it: labels, required marks, copy, which states and tabs show what. With a browser tool, open the screens at desktop and phone width; without one, read the templates.
+- When the change touches screens, list them and find their mock or design. With a browser tool, open the screens at desktop and phone width; without one, read the templates.
 - Run the read-only checks the repo already defines (lint, static analysis, type check; no `--fix` or format) and the tests that cover the changed code, picked by file or filter (the whole suite is the author's run), when they run here, installing nothing: each hit on a changed line is a claim.
 - Note the **load** it runs under (README, deploy config): single-user or multi-user, and which threads, background loops or user actions can run at the same time.
 
@@ -52,11 +52,11 @@ The eleven, grouped by the crowbar rule they come from.
 
 Then two lists, for what a read of the hunks cannot show because nothing was written there:
 
-- **Requirements**: a line for each requirement ID or numbered rule in scope: met, partial, missing or not checked, with the code that proves it. Met means met on every layer it speaks of (a server that refuses is half of it when the user has to be told) and in every mode, tab and state the change adds, including the ones that run code older than the change.
+- **Requirements**: a line for each requirement ID or numbered rule in scope: met, partial, missing or not checked, with the code that proves it. Met means met on every layer it speaks of (if the user must see an error, a server that only refuses is **partial**) and in every mode, tab and state the change adds, including the ones that run code older than the change.
 - **Screens**: a line for each changed screen, from three walks through it.
-  - Beside the mock, part by part from top to bottom: which fields are there and in what form, labels, copy, column headers and order, alignment, grouping, what sits next to what.
-  - As its user: submit with nothing entered; paste past the limit; open it with no records; open it when a list it must choose from is still empty; open it when only some of the shops, staff or settings behind a total are set up; change a field another one depends on; reload; leave with unsaved input. At each step read what the screen says: does it tell this user what happened and what to do next, and is every number and rate on it true?
-  - Across screens: for each period, count, status or total whose name also stands on another screen, open the code behind both and compare the rule (「unread」 counting posts on one, notifications on the other). Different rules under one name are a mismatch, even when each is right alone.
+  - Beside the mock, part by part from top to bottom: which fields are there and in what form, labels, required marks, copy, which states and tabs show what, column headers and order, alignment, grouping, what sits next to what.
+  - As its user: submit with nothing entered; paste past the limit; open it with no records; open it when a list it must choose from is still empty; open it when only some of the records or settings behind a total are set up; change a field another one depends on; reload; leave with unsaved input. At each step read what the screen says: does it tell this user what happened and what to do next, and is every number and rate on it true?
+  - Across screens: for each period, count, status or total whose name also stands on another screen, open the code behind both and compare the rule ("unread" counting posts on one, notifications on the other). Different rules under one name are a mismatch, even when each is right alone.
 
 **Done:** every hunk held against all eleven, and every requirement and every changed screen has its line.
 
@@ -76,7 +76,7 @@ Write it in the user's language, headings and labels included, for a reader who 
 
 1. **The change**: the range you reviewed and how to ask for another (only the last commit, only uncommitted work, or a named commit, branch or PR), then two or three sentences on what it does, plus the load you assumed when it matters.
 2. **The claims**: every verified claim from section 3 (trim wording, never a claim), numbered straight through so the user can answer "fix 2 and 5", ordered by **severity**, most severe first. Score each claim by the harm it does and how far it reaches; it takes the highest level any of its effects earns. The size of the fix, and a plan having chosen the behaviour, never lower it.
-   - **BLOCKER**: data lost or corrupted, money wrong, a security hole or one shop seeing another's data, existing data broken by the change, a crash on a main path, a break under load, however rare.
+   - **BLOCKER**: data lost or corrupted, money wrong, a security hole or one customer seeing another's data, existing data broken by the change, a crash on a main path, a break under load, however rare.
    - **HIGH**: a wrong result, a missing or partial requirement, or a wrong instruction that users meet in normal use; duplicate or wrong rows from a write sent twice.
    - **MEDIUM**: a wrong result only on an uncommon path or setting; a mismatch, patch, leftover, old data needing migration, duplicated logic, re-implemented repo helper, mixed-job function, dead or speculative code, unverified logic, unrequested behaviour, a broken repo rule, a screen that differs from its mock, slowness under the load.
    - **LOW**: a real defect that does little harm (cosmetic output, a race with no lasting effect, slowness nobody has measured), safe to fix in a later change.
@@ -104,6 +104,9 @@ Write it in the user's language, headings and labels included, for a reader who 
 3. **Needs verification**: each claim whose trigger is uncertain: the question, the evidence so far, the step that would settle it, and the level it takes if confirmed. Leave it out when there is none.
 4. **Checked**: the requirements by verdict (the met ones together on one line), the screens you walked, the risky-looking spots you confirmed safe, and the checks you ran with their result.
 5. **Outside this change**: a bug, security hole or data-loss risk you saw while tracing that the change did not cause, one line each with `file:line`; leave it out when there is none.
-6. **Ready**: yes when only LOW and INFO claims are left, otherwise after the number of every BLOCKER, HIGH and MEDIUM claim (after 1 to 3); when a changed screen or write path sits under Not verified, Ready names it as still to check; **Cleanup**: the code to delete, merge into an existing helper, or split, or none after checking for duplication, re-implemented helpers and mixed-job functions; **Not verified**: what mattered but could not be checked.
+6. The verdict, three labelled bullets:
+   - **Ready**: yes when only LOW and INFO claims are left; otherwise "after 1 to 3", the numbers of all BLOCKER, HIGH and MEDIUM claims. When a changed screen or write path sits under Not verified, name it here as still to check.
+   - **Cleanup**: the code to delete, merge into an existing helper, or split; or none, after checking for duplication, re-implemented helpers and mixed-job functions.
+   - **Not verified**: what mattered but could not be checked.
 
 With no claims, parts 2, 3 and 5 drop out and Ready is yes, unless Not verified holds a changed screen or write path.
