@@ -13,27 +13,28 @@ description: Use only when the user asks to view or reload the crowbar rules and
 - Put a fix or a new requirement where it belongs in the flow: change or delete the existing logic there so the flow is right on its own, rather than a **patch**: a guard, flag, special-case branch or wrapper layered on top. A patch leaves the wrong logic in place for the next reader and the next bug. When a fix changes what is written, name data already written in the old form.
 - When fixes keep coming (a second fix for the same problem fails, or a second review round finds new bugs in code you just fixed), stop patching, because more patches only hide a design problem: name the root cause and the design change it needs, and bring that to the user.
 - Treat review findings as **claims**: check each against the code and the requirement, fix what holds, and answer the rest with the reason.
-- Change in one **sweep**: grep every name the thing goes by (casing variants, string keys, config, docs, comments, memory), update all hits and delete what became obsolete at its source in the same pass, then grep again until zero internal leftovers remain; a leftover shim, dead flag or "do not use X" note misleads the next reader, human or agent. External contracts that others depend on (public APIs, HTTP headers, DB columns/stored data, CLI flags, env vars) stay untouched: name each one and bring the migration choice to the user.
+- Change in one **sweep**: grep every name the thing goes by (casing variants, string keys, config, docs, comments, memory), update all hits and delete what became obsolete at its source in the same pass, then grep again until zero internal leftovers remain; a leftover shim, dead flag or "do not use X" note misleads the next reader, human or agent.
+- External contracts that others depend on (public APIs, HTTP headers, DB columns/stored data, CLI flags, env vars) stay untouched in a sweep: name each one and bring the migration choice to the user.
 - **Verify** with the smallest relevant test, check or build before claiming completion, against an independent source (requirement, old system, real data), never the code being checked. State clearly what was skipped or not verified, and any risk the user must know.
 
 ## Code
 
-- Follow the existing architecture, conventions, naming and patterns as the default branch has them: how it already does the same job (another controller, model or screen of the same kind). Code this branch added may itself deviate. When the code you touch does the job differently from the default branch, write your change the default branch's way, down to its names, keys and constants, and list the branch's other sites that deviate the same way for the user.
+- Follow the default branch's architecture, conventions, naming and patterns: find how it already does the same job (another controller, model or screen of the same kind) and match it, down to its names, keys and constants. Code this branch added is no precedent: where it deviates, write your change the default branch's way and list its other sites that deviate the same way for the user.
 - For the same result, prefer, in order: no new code (does it need to exist?) → reuse existing code → standard library → native platform/framework features → installed dependencies → minimal custom code.
 - Write the simplest solution that fits today's task while keeping correctness, security, trust-boundary validation, data integrity and accessibility intact. Handle errors that can actually happen, only where you can handle them; let the rest surface.
-- Keep changes surgical: every changed line traces to the request or to the sweep it needs. This bounds how much you change, not where: the fix still goes where it belongs. A refactor or speed-up that would pay off beyond that, name to the user with what it gains, instead of making it.
+- Keep changes surgical: every changed line traces to the request or to the sweep it needs. This bounds how much you change, not where: the fix still goes where it belongs. When a refactor or speed-up beyond that would pay off, tell the user what it gains instead of making it.
 - Prefer clear, boring code over clever code.
 - Name non-obvious values when it improves clarity; leave obvious one-off literals inline.
 
 ## Comments
 
 - A comment carries the **why** the code cannot show: a reason, a constraint, a trade-off.
-- Keep comments concise: state the rule itself so it reads without the docs; update or remove outdated comments.
+- Keep comments concise: state the rule itself, not a pointer to a doc; update or remove outdated comments.
 
 ## Git
 
 - Commit only when the user asks.
-- Commit message: **one line**, Conventional Commits (`fix: …`), under ~72 characters, saying what changed. The why and where the idea came from go in the PR/MR.
+- Commit message: follow the repo's convention (its written rules, else what recent `git log` shows). With none, **one line** in Conventional Commits (`fix: …`), under ~72 characters, saying what changed; the why goes in the PR/MR.
 
 ## Memory
 
