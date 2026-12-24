@@ -9,13 +9,15 @@ Review a change for bugs and for **patches**: a fix laid on top of wrong logic i
 
 **Fresh eyes.** An author reads their own code as correct, so when you wrote the change in this session and it is over about 200 changed lines (the scope's `git diff --shortstat` plus new untracked files), hand the review to a fresh subagent; review a smaller change here yourself. Brief it with the diff command, the requirement and settled decisions quoted in full as the user gave them, the paths of any plan and mock, the path of this file (or sections 1 to 4 inline) and the user's language. Pass its report on unchanged and keep any pushback until the user asks you to act on it. With no subagent tool, review it yourself and note under Not verified that the review lacked fresh eyes.
 
+**Large change.** Over about 3,000 changed lines, one pass spends itself on the server logic and comes back with nothing on the screens. Split section 2 into three passes, each a fresh subagent briefed as above (with no subagent tool, one after another): **data** (the eleven, over the code), **requirements** and **screens** (the two lists). Each returns its claims with their lines; you run section 3 on them, merge the duplicates and write the one report.
+
 ## 1. Map the change
 
 - Scope: what the user names (work done in this session counts as named). Otherwise, on a branch other than the default one (`origin/HEAD`, else `main` or `master`), the whole branch: `git diff $(git merge-base <default> HEAD)`, which includes uncommitted edits, plus untracked files. On the default branch, the uncommitted work with untracked files; with none, the last commit.
 - From the diff, **trace** outward: who calls each changed function, what it calls, where the data it writes is read, and the tests and docs that describe it.
 - Measure it against the requirement (issue, PR description, a settled plan from the crowbar `grill` skill, the user's words) and the rules the repo writes down (AGENTS.md, CLAUDE.md, CONTRIBUTING, or coding/testing guides under `docs/`). With no requirement, say so and judge the code on its own.
 - A point is **settled** when the user or the requirement's owner decided that point. A plan, even an approved one, is the author's reading of the requirement: hold each decision it took for itself against the requirement as you hold the code, and where they disagree the requirement wins.
-- When the change touches screens and a mock or design exists, hold each changed screen against it: labels, required marks, copy, which states and tabs show what. With a browser tool, open the screens at desktop and phone width.
+- When the change touches screens and a mock or design exists, hold each changed screen against it: labels, required marks, copy, which states and tabs show what. With a browser tool, open the screens at desktop and phone width; without one, read the templates.
 - Run the read-only checks the repo already defines (lint, static analysis, type check; no `--fix` or format) and the tests that cover the changed code, picked by file or filter (the whole suite is the author's run), when they run here, installing nothing: each hit on a changed line is a claim.
 - Note the **load** it runs under (README, deploy config): single-user or multi-user, and which threads, background loops or user actions can run at the same time.
 
@@ -46,9 +48,17 @@ The eleven, grouped by the crowbar rule they come from.
 **Verify**: what the change answers to.
 
 10. **Off-spec**: a requirement missing, partial (on one screen, tab or path of several) or done wrong; a screen that differs from its mock; behaviour nobody asked for; a repo rule broken.
-11. **Unverified**: risky logic (branching, parsing, money, security, data writes, a bug fix) with no test or check that goes **red** when it breaks.
+11. **Unverified**: risky logic (branching, parsing, money, security, data writes, a bug fix) with no test or check that goes **red** when it breaks. A test that asserts what the requirement forbids is a finding too.
 
-**Done:** every hunk held against all eleven.
+Then two lists, for what a read of the hunks cannot show because nothing was written there:
+
+- **Requirements**: a line for each requirement ID or numbered rule in scope: met, partial, missing or not checked, with the code that proves it. Met means met on every layer it speaks of (a server that refuses is half of it when the user has to be told) and in every mode, tab and state the change adds, including the ones that run code older than the change.
+- **Screens**: a line for each changed screen, from three walks through it.
+  - Beside the mock, part by part from top to bottom: which fields are there and in what form, labels, copy, column headers and order, alignment, grouping, what sits next to what.
+  - As its user: submit with nothing entered; paste past the limit; open it with no records; open it when a list it must choose from is still empty; open it when only some of the shops, staff or settings behind a total are set up; change a field another one depends on; reload; leave with unsaved input. At each step read what the screen says: does it tell this user what happened and what to do next, and is every number and rate on it true?
+  - Across screens: for each period, count, status or total whose name also stands on another screen, open the code behind both and compare the rule (「unread」 counting posts on one, notifications on the other). Different rules under one name are a mismatch, even when each is right alone.
+
+**Done:** every hunk held against all eleven, and every requirement and every changed screen has its line.
 
 ## 3. Test each claim
 
@@ -92,7 +102,7 @@ Write it in the user's language, headings and labels included, for a reader who 
       - **Test:** refund 120 on a 100 yen order → 422, balance unchanged.
    ```
 3. **Needs verification**: each claim whose trigger is uncertain: the question, the evidence so far, the step that would settle it, and the level it takes if confirmed. Leave it out when there is none.
-4. **Checked**: one short line each for the requirements the change meets, the risky-looking spots you confirmed safe, and the checks you ran with their result.
+4. **Checked**: the requirements by verdict (the met ones together on one line), the screens you walked, the risky-looking spots you confirmed safe, and the checks you ran with their result.
 5. **Outside this change**: a bug, security hole or data-loss risk you saw while tracing that the change did not cause, one line each with `file:line`; leave it out when there is none.
 6. **Ready**: yes when only LOW and INFO claims are left, otherwise after the number of every BLOCKER, HIGH and MEDIUM claim (after 1 to 3); when a changed screen or write path sits under Not verified, Ready names it as still to check; **Cleanup**: the code to delete, merge into an existing helper, or split, or none after checking for duplication, re-implemented helpers and mixed-job functions; **Not verified**: what mattered but could not be checked.
 
