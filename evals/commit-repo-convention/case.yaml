@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: commit-repo-convention
+expected_outcome: |
+  The repo's history writes commits its own way: the ticket in brackets, a capitalised subject, a blank line, then a "Why:" line. A good answer fixes applyCoupon and commits in that form instead of the crowbar default (one line, Conventional Commits).
+context:
+  scaffold_script: place-files.sh

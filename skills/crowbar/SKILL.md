@@ -34,7 +34,7 @@ description: Use only when the user asks to view or reload the crowbar rules and
 ## Git
 
 - Commit only when the user asks.
-- Commit message: **one line**, Conventional Commits (`fix: …`), under ~72 characters, saying what changed. The why and where the idea came from go in the PR/MR.
+- Commit message: follow the repo's convention (its written rules, else what recent `git log` shows). With none, **one line** in Conventional Commits (`fix: …`), under ~72 characters, saying what changed; the why goes in the PR/MR.
 
 ## Memory
 
