@@ -1,6 +1,6 @@
 {
   "name": "crowbar",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "description": "Makes coding agents fix the root cause instead of stacking patches. Rules and skills for review, debugging and planning.",
   "author": { "name": "nghiaxb", "url": "https://github.com/nghiaxb" },
   "homepage": "https://github.com/nghiaxb/crowbar",
