@@ -1,7 +1,7 @@
 // Runs the eval cases with and without the plugin through `claude -p`, grades each run with a
 // second `claude -p` against the case's graders, and prints score, cost and time per arm.
 // For machines where `claude plugin eval` refuses shell tools (no sandbox, as on Windows).
-// A case may set `model:` in prompt.md to run on another model, e.g. one that skips checks more often.
+// A case may set `model:` in prompt.md: the review cases run on Opus, the model people review with. --model overrides it.
 // Usage: node scripts/run-evals.js [case ...] [--runs N] [--jobs N] [--arms with,without,name=plugin-dir] [--model M] [--effort E]
 // An arm is `with` (this plugin), `without` (no plugin) or `name=dir` (another plugin, to compare against).
 // A case is a folder name under evals/, or a path to a case folder kept elsewhere (a private repo's).
@@ -28,7 +28,7 @@ const MAX_DIFF_CHARS = 60000;
 const BRIEF_CHARS = 3000;
 
 function parseArgs(argv) {
-  const opts = { cases: [], runs: 1, jobs: 4, arms: ["with", "without"], model: AGENT_MODEL, effort: EFFORT };
+  const opts = { cases: [], runs: 1, jobs: 4, arms: ["with", "without"], model: null, effort: EFFORT };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--runs") opts.runs = Number(argv[++i]);
@@ -161,7 +161,7 @@ async function grade(c, tree, cwd, reply, steps) {
 }
 
 async function runOne(c, arm, n, outDir, opts) {
-  const model = c.model || opts.model;
+  const model = opts.model || c.model || AGENT_MODEL;
   const work = fs.mkdtempSync(path.join(os.tmpdir(), `crowbar-eval-${c.name}-`));
   try {
     const scaffold = await run(bash, [path.join(c.dir, "place-files.sh").replace(/\\/g, "/")], { cwd: work });
