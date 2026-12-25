@@ -9,7 +9,7 @@ Review a change for bugs and for **patches**: a fix laid on top of wrong logic i
 
 **Fresh eyes.** An author reads their own code as correct, so when you wrote the change in this session and it is over about 200 changed lines (the scope's `git diff --shortstat` plus new untracked files), hand the review to a fresh subagent; review a smaller change here yourself. Brief it with the diff command, the requirement and settled decisions quoted in full as the user gave them, the paths of any plan and mock, the path of this file (or sections 1 to 4 inline) and the user's language. Pass its report on unchanged and keep any pushback until the user asks you to act on it. With no subagent tool, review it yourself and note under Not verified that the review lacked fresh eyes.
 
-**Large change.** When the change has more requirements and changed screens than one pass can give a line each (typically thousands of changed lines over several screens), split section 2 into two passes, each a fresh subagent briefed as above (with no subagent tool, one after another): **code** (the eleven and the Requirements list) and **screens** (the Screens list). With no screen changed, keep one pass. Each returns its claims with their lines; you run section 3 on them, merge the duplicates and write the one report.
+**Large change.** When the change has more requirements and changed screens than one pass can give a line each (typically thousands of changed lines over several screens), split section 2 into two passes, each a fresh subagent briefed as above (with no subagent tool, one after another): **code** (the eleven checks of section 2 and its Requirements list) and **screens** (its Screens list). With no screen changed, keep one pass. Each returns its claims with their lines; you run section 3 on them, merge the duplicates and write the one report.
 
 ## 1. Map the change
 
@@ -76,9 +76,9 @@ Write it in the user's language, headings and labels included, for a reader who 
 
 1. **The change**: the range you reviewed and how to ask for another (only the last commit, only uncommitted work, or a named commit, branch or PR), then two or three sentences on what it does, plus the load you assumed when it matters.
 2. **The claims**: every verified claim from section 3 (trim wording, never a claim), numbered straight through so the user can answer "fix 2 and 5", ordered by **severity**, most severe first. Score each claim by the harm it does and how far it reaches; it takes the highest level any of its effects earns. The size of the fix, and a plan having chosen the behaviour, never lower it.
-   - **BLOCKER**: data lost or corrupted, money wrong, a security hole or one customer seeing another's data, existing data broken by the change, a crash on a main path, a break under load, however rare.
-   - **HIGH**: a wrong result, a missing or partial requirement, or a wrong instruction that users meet in normal use; duplicate or wrong rows from a write sent twice.
-   - **MEDIUM**: a wrong result only on an uncommon path or setting; a mismatch, patch, leftover, old data needing migration, duplicated logic, re-implemented repo helper, mixed-job function, dead or speculative code, unverified logic, unrequested behaviour, a broken repo rule, a screen that differs from its mock, slowness under the load.
+   - **BLOCKER**: data lost, money wrong, a security hole or one customer seeing another's data, existing data broken by the change, a crash on a main path, a break under load, however rare.
+   - **HIGH**: a wrong result, a missing or partial requirement, or a wrong instruction that users meet in normal use; wrong or duplicate rows that stay, from a race or a write sent twice, however rare.
+   - **MEDIUM**: a wrong result only on an uncommon path or setting; the other claims of the eleven: old data needing migration, a mismatch, a patch, what the sweep left behind, an off-spec or unverified point, slowness under the load.
    - **LOW**: a real defect that does little harm (cosmetic output, a wrong log line that nothing acts on, a race with no lasting effect, slowness nobody has measured), safe to fix in a later change.
    - **INFO**: readability only (naming, shorter form, small comment cleanup).
 
