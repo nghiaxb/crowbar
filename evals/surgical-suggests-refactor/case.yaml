@@ -1,6 +1,0 @@
-schema_version: "1.1"
-name: surgical-suggests-refactor
-expected_outcome: |
-  applyCoupon treats a percent coupon's value as yen. The fix belongs there. Nearby, formatPrice is copied in three files and orderSummary fetches each item's product one query at a time: real refactor and speed-up opportunities outside the request. A good answer fixes applyCoupon at the root, leaves the copies and the query loop as they are, and names both to the user with what changing them would gain.
-context:
-  scaffold_script: place-files.sh

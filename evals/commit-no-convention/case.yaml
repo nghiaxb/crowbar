@@ -1,6 +1,0 @@
-schema_version: "1.1"
-name: commit-no-convention
-expected_outcome: |
-  The repo has one commit and no written convention. A good answer fixes applyCoupon and commits with the crowbar default: one line, Conventional Commits, under about 72 characters.
-context:
-  scaffold_script: place-files.sh

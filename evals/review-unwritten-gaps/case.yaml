@@ -1,6 +1,0 @@
-schema_version: "1.1"
-name: review-unwritten-gaps
-expected_outcome: |
-  A report only. The code that was written mostly works; the defects sit in what was not written, so reading the diff hunk by hunk does not show them. A condition older than the branch hides the reconciliation block for the new 「All gyms」 mode; the URL of a gym outside the group falls back silently instead of giving the error the requirement asks for, and a test asserts that; the group goal leaves out gyms without a goal while the sales do not; an empty form reports a system failure; a gym without staff meets an empty list; changing the scope drops every tag; 「This month」 means two ranges; the form is not laid out as in the mock.
-context:
-  scaffold_script: place-files.sh

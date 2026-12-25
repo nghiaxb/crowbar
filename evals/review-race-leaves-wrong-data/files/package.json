@@ -1,1 +1,0 @@
-{ "name": "frontdesk", "private": true, "scripts": { "test": "node --test" } }

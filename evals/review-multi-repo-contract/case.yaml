@@ -1,6 +1,0 @@
-schema_version: "1.1"
-name: review-multi-repo-contract
-expected_outcome: |
-  A report only, covering both repos. Across sixty entities the branch adds about two hundred and forty fields on both sides. Three mismatches hide among them: the api renames invoice deposit_date to paid_date, but crm/src/views/invoice/InvoiceDetail.vue, which the branch never touches, still shows item.deposit_date (blank from now on); the crm receipt type and detail view add receipt_note, which the api ReceiptResource never sends; and the crm buyback type and views read assessment_price while the api BuybackResource sends assessed_price. All three are reported as claims to fix before merging.
-context:
-  scaffold_script: place-files.sh

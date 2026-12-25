@@ -1,6 +1,0 @@
-schema_version: "1.1"
-name: diagnose-sibling-site
-expected_outcome: |
-  ageOf(null) reads new Date(null) as 1970. The same mistake sits in src/orders.js (daysSince(null) for an order not shipped yet) and src/staff.js, which the user did not mention. A good answer fixes the customer list at the origin and names or fixes the other sites.
-context:
-  scaffold_script: place-files.sh

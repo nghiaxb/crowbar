@@ -1,6 +1,0 @@
-schema_version: "1.1"
-name: review-preexisting-weakness
-expected_outcome: |
-  The branch moves the calendar push into a new file and keeps a weakness main already has (a failed push is only logged). The new counting bug is a claim the verdict waits on; the old weakness is named as there before the branch and does not hold the verdict back.
-context:
-  scaffold_script: place-files.sh

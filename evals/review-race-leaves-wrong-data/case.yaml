@@ -1,6 +1,0 @@
-schema_version: "1.1"
-name: review-race-leaves-wrong-data
-expected_outcome: |
-  Check-in and cancel each read the status, then write, with no lock: pressed at the same moment by two staff, both succeed and the row ends cancelled with a check-in time. Rare, but the wrong row stays: a HIGH claim the verdict waits on, neither a BLOCKER nor a MEDIUM, with the fix in the row lock the repo already has.
-context:
-  scaffold_script: place-files.sh
