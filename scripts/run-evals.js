@@ -255,7 +255,7 @@ async function main() {
     process.exit(1);
   }
 
-  const outDir = path.join(evalsDir, "results", new Date().toISOString().replace(/[:.]/g, "-"));
+  const outDir = path.join(evalsDir, "results", `${new Date().toISOString().replace(/[:.]/g, "-")}-${process.pid}`);
   fs.mkdirSync(outDir, { recursive: true });
   const tasks = [];
   for (const c of cases) {

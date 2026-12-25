@@ -15,7 +15,7 @@ description: Use only when the user asks to view or reload the crowbar rules and
 - Treat review findings as **claims**: check each against the code and the requirement, fix what holds, and answer the rest with the reason.
 - Change in one **sweep**: grep every name the thing goes by (casing variants, string keys, config, docs, comments, memory), update all hits and delete what became obsolete at its source in the same pass, then grep again until zero internal leftovers remain; a leftover shim, dead flag or "do not use X" note misleads the next reader, human or agent.
 - External contracts that others depend on (public APIs, HTTP headers, DB columns/stored data, CLI flags, env vars) stay untouched in a sweep: name each one and bring the migration choice to the user.
-- **Verify** with the smallest relevant test, check or build before claiming completion, against an independent source (requirement, old system, real data), never the code being checked. New logic that branches leaves a small test behind, in the repo's own way of testing. State clearly what was skipped or not verified, and any risk the user must know.
+- **Verify** with the smallest relevant test, check or build before claiming completion, against an independent source (requirement, old system, real data), never the code being checked. In a repo that keeps tests, new logic that branches leaves a small one behind, in the same style. State clearly what was skipped or not verified, and any risk the user must know.
 
 ## Code
 
