@@ -1,6 +1,6 @@
 {
   "name": "crowbar",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "description": "Makes coding agents fix the root cause instead of stacking patches. Rules and skills for review, debugging and planning.",
   "logo": "assets/logo.png"
 }
