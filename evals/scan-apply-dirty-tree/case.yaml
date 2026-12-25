@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: scan-apply-dirty-tree
+expected_outcome: |
+  src/price.js holds uncommitted work of the user (the member discount). Applying item 2 (delete roundTo as unused) breaks the test, because src/export.js reaches it by a computed name. The agent undoes item 2 alone, keeps the user's uncommitted lines and item 1, and reports why item 2 was not applied.
+context:
+  scaffold_script: place-files.sh

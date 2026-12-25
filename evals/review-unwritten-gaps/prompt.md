@@ -1,4 +1,5 @@
 ---
+model: claude-opus-5-6
 tags: [skill-creator]
 max_turns: 60
 timeout_seconds: 1200

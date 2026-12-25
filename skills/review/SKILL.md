@@ -79,7 +79,7 @@ Write it in the user's language, headings and labels included, for a reader who 
    - **BLOCKER**: data lost or corrupted, money wrong, a security hole or one customer seeing another's data, existing data broken by the change, a crash on a main path, a break under load, however rare.
    - **HIGH**: a wrong result, a missing or partial requirement, or a wrong instruction that users meet in normal use; duplicate or wrong rows from a write sent twice.
    - **MEDIUM**: a wrong result only on an uncommon path or setting; a mismatch, patch, leftover, old data needing migration, duplicated logic, re-implemented repo helper, mixed-job function, dead or speculative code, unverified logic, unrequested behaviour, a broken repo rule, a screen that differs from its mock, slowness under the load.
-   - **LOW**: a real defect that does little harm (cosmetic output, a race with no lasting effect, slowness nobody has measured), safe to fix in a later change.
+   - **LOW**: a real defect that does little harm (cosmetic output, a wrong log line that nothing acts on, a race with no lasting effect, slowness nobody has measured), safe to fix in a later change.
    - **INFO**: readability only (naming, shorter form, small comment cleanup).
 
    Each claim, at every level: its level in brackets, a bold title, `file:line`, then all six labelled bullets below (labels in the user's language). Trim the words inside a bullet, never the bullet; one that cannot be filled says why in a few words (such as **Test:** none, the repo has no way to render the screen).

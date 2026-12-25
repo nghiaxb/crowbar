@@ -1,0 +1,1 @@
+{ "name": "price", "private": true, "scripts": { "test": "node --test" } }

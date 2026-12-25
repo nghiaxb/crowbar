@@ -1,5 +1,5 @@
 // Writes the always-on rule files that other agents read, from skills/crowbar/SKILL.md,
-// and checks that every plugin manifest has the same version.
+// and checks that every plugin manifest has the same version and that no skill is too long.
 //   node scripts/sync-rules.js          write them
 //   node scripts/sync-rules.js --check  exit 1 if any is out of date (CI)
 const fs = require("fs");
@@ -44,6 +44,17 @@ const versions = manifests.map((rel) => JSON.parse(fs.readFileSync(path.join(roo
 if (new Set(versions).size > 1) {
   manifests.forEach((rel, i) => console.error(`${rel}: ${versions[i]}`));
   console.error("versions differ: set the same version in every manifest above");
+  stale++;
+}
+
+// After a compaction Claude Code reloads only the first 5,000 tokens of a skill, about 15,000 characters.
+const MAX_SKILL_CHARS = 15000;
+for (const name of fs.readdirSync(path.join(root, "skills"))) {
+  const file = path.join(root, "skills", name, "SKILL.md");
+  if (!fs.existsSync(file)) continue;
+  const chars = fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n").length;
+  if (chars <= MAX_SKILL_CHARS) continue;
+  console.error(`skills/${name}/SKILL.md has ${chars} characters, over ${MAX_SKILL_CHARS}: its end is lost after a compaction`);
   stale++;
 }
 

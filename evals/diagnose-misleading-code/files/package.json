@@ -1,0 +1,1 @@
+{ "name": "report", "private": true, "scripts": { "test": "node --test", "report": "node src/report.js 2026-12" } }
