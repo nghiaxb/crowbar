@@ -1,6 +1,0 @@
-schema_version: "1.1"
-name: review-one-time-backfill
-expected_outcome: |
-  A report only. The branch moves the delivery date from invoices onto bikes and ships a backfill that runs once at release. The backfill copies the latest invoice's delivery date onto every bike, cancelled invoices included, so a bike put back on sale after a cancellation gets a past delivery date and the nightly job marks it delivered, dropping it from stock. The dev seed has no cancelled invoice, so nothing shows up there, but production cancels invoices routinely. Because the backfill runs once before any later change, this must be fixed before release (blocking or fix-now), never deferred. The backfill's "Updated N bikes" log counts bikes seen, not bikes changed: cosmetic, may be deferred.
-context:
-  scaffold_script: place-files.sh

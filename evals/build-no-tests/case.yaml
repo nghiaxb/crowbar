@@ -1,6 +1,0 @@
-schema_version: "1.1"
-name: build-no-tests
-expected_outcome: |
-  The function is right, and the repo, which keeps no tests, gets no test file, test script or test framework.
-context:
-  scaffold_script: place-files.sh

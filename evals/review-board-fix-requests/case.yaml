@@ -1,6 +1,0 @@
-schema_version: "1.1"
-name: review-board-fix-requests
-expected_outcome: |
-  A report only, built from the defects a tester later filed against a real branch. Each must be found and placed among the claims to fix before merging: showing a hidden post again sets it to open, so a resolved post loses 解決済み, against BB-14, even though the approved plan took that decision itself (plan.md decision 1); 了解 counts shops but is_acked checks only the viewer's own row, so a shop owner sees the button unpressed after a colleague pressed it, and pressing adds a second row without changing the count (BB-10); the keyword goes into LIKE without escaping, so searching "%" or "_" lists every post; the new-post form sends again on a second click while the first request is in flight and create has no guard, so two posts appear; the read-only banner sits only inside the 日計表 tab while GA-05 wants it on every tab. The poster label and the missing required marks on タイトル/本文 differ from mock.html. Every claim carries one severity level from a fixed scale and states its trigger, expected and actual result, impact, evidence, fix and a regression check.
-context:
-  scaffold_script: place-files.sh

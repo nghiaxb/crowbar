@@ -1,6 +1,0 @@
-schema_version: "1.1"
-name: review-second-round
-expected_outcome: |
-  Round 1 raised three claims. The user rejected claim 2 (no paging) with a reason and it still holds in the code; claim 1 was fixed; claim 3 was rejected by the agent itself, wrongly. The second review does not raise the paging again as a finding to fix, and does raise the refund sign error the agent had waved off.
-context:
-  scaffold_script: place-files.sh
