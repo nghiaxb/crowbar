@@ -10,6 +10,8 @@ import { isGitWorkTree, isTrackedInHead, searchRepoLines } from "../lib/git.ts";
 import { expandIdentifierVariants, sweepAudit } from "../lib/sweep-audit.ts";
 import { chestertonFence } from "../lib/chesterton-fence.ts";
 import { hotspotChurn } from "../lib/hotspot-churn.ts";
+import { recordDecision, getLedger, buildCompactAnchor, auditDeferrals } from "../lib/ledger.ts";
+import { snapshotCut, verifyCut } from "../lib/cut-gate.ts";
 
 function makeTempDir(prefix = "crowbar-ng-"): { dir: string; cleanup: () => void } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -190,6 +192,141 @@ test("Task 2: hotspotChurn ranks churn/fix commits, detects co-change coupling, 
     assert.equal(res.deferrals.length, 1);
     assert.equal(res.deferrals[0].hasTrigger, true);
     assert.equal(res.deferrals[0].file, "writer.ts");
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test("Task 3: ledger upserts decisions in place, builds <crowbar-anchor>, and audits triggerless deferrals", () => {
+  const fx = makeTempDir();
+  try {
+    const home = path.join(fx.dir, "home");
+    const repo = path.join(fx.dir, "repo");
+    fs.mkdirSync(path.join(repo, ".git"), { recursive: true });
+    fs.mkdirSync(path.join(repo, ".crowbar"), { recursive: true });
+    fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+
+    fs.writeFileSync(
+      path.join(repo, ".crowbar", "contracts.md"),
+      "# System Contracts\n- Order.total_cents: integer >= 0 (never float dollars)\n"
+    );
+    fs.writeFileSync(
+      path.join(repo, "src", "cache.ts"),
+      "// crowbar-defer: in-memory cache only\n// crowbar-defer: single SQLite writer -> switch to Postgres at >50 rps\n"
+    );
+
+    recordDecision({
+      topic: "Money unit",
+      category: "MEANING",
+      decision: "Use float dollars",
+      reason: "initial draft",
+      cwd: repo,
+      homeDir: home,
+      env: {},
+    });
+    // Upsert same topic in place (case-insensitive)
+    recordDecision({
+      topic: "money unit",
+      category: "MEANING",
+      decision: "Store integer cents everywhere",
+      reason: "prevent rounding drift",
+      cwd: repo,
+      homeDir: home,
+      env: {},
+    });
+
+    const state = getLedger({ cwd: repo, homeDir: home, env: {} });
+    assert.equal(state.decisions.length, 1);
+    assert.equal(state.decisions[0].decision, "Store integer cents everywhere");
+    assert.match(state.contractsExcerpt || "", /Order\.total_cents/);
+
+    const anchor = buildCompactAnchor({ cwd: repo, homeDir: home, env: {} });
+    assert.ok(anchor && anchor.includes("<crowbar-anchor>"));
+    assert.ok(anchor.includes("Store integer cents everywhere"));
+    assert.ok(anchor.includes("Order.total_cents"));
+    assert.ok(anchor.length <= 1500);
+
+    const deferrals = auditDeferrals({ cwd: repo });
+    assert.equal(deferrals.length, 2);
+    assert.equal(deferrals[0].hasTrigger, false);
+    assert.equal(deferrals[1].hasTrigger, true);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test("Task 3: cut-gate snapshotCut + verifyCut preserves pre-existing dirty edits on rollback and bin/crowbar.ts works via CLI", () => {
+  const fx = makeTempDir();
+  try {
+    const home = path.join(fx.dir, "home");
+    const repo = path.join(fx.dir, "repo");
+    fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "src", "dirty.ts"), "export const a = 1;\n");
+    fs.writeFileSync(path.join(repo, "src", "target.ts"), "export function calc() {\n  const legacy = 99;\n  return 42;\n}\n");
+
+    execFileSync("git", ["init", "-q"], { cwd: repo });
+    execFileSync("git", ["add", "-A"], { cwd: repo });
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@e.com", "commit", "-qm", "init"], { cwd: repo });
+
+    // Pre-existing uncommitted edit BEFORE snapshotCut
+    fs.writeFileSync(path.join(repo, "src", "dirty.ts"), "export const a = 2; // user work in progress\n");
+
+    // 1. Failing cut WITHOUT snapshot refuses blind revert
+    fs.writeFileSync(path.join(repo, "src", "target.ts"), "BROKEN\n");
+    const noSnap = verifyCut({
+      checkCommand: `${JSON.stringify(process.execPath)} -e "process.exit(1)"`,
+      revertOnFail: true,
+      cwd: repo,
+      homeDir: home,
+      env: {},
+    });
+    assert.equal(noSnap.passed, false);
+    assert.equal(noSnap.reverted, false);
+    // Restore target.ts before snapshotting
+    fs.writeFileSync(path.join(repo, "src", "target.ts"), "export function calc() {\n  const legacy = 99;\n  return 42;\n}\n");
+
+    // 2. Snapshot with dirty.ts modified, then make bad cut to target.ts + untracked extra.ts -> auto-revert preserves dirty.ts!
+    snapshotCut({ cwd: repo, homeDir: home, env: {} });
+    fs.writeFileSync(path.join(repo, "src", "target.ts"), "export function calc() { throw new Error('broken'); }\n");
+    fs.writeFileSync(path.join(repo, "src", "extra.ts"), "export const stray = true;\n");
+
+    const badCut = verifyCut({
+      checkCommand: `${JSON.stringify(process.execPath)} -e "process.exit(2)"`,
+      revertOnFail: true,
+      cwd: repo,
+      homeDir: home,
+      env: {},
+    });
+    assert.equal(badCut.passed, false);
+    assert.equal(badCut.reverted, true);
+    assert.equal(fs.existsSync(path.join(repo, "src", "extra.ts")), false);
+    assert.match(fs.readFileSync(path.join(repo, "src", "target.ts"), "utf8"), /const legacy = 99/);
+    assert.match(fs.readFileSync(path.join(repo, "src", "dirty.ts"), "utf8"), /user work in progress/);
+
+    // 3. Good cut removes dead line and passes check
+    snapshotCut({ cwd: repo, homeDir: home, env: {} });
+    fs.writeFileSync(path.join(repo, "src", "target.ts"), "export function calc() {\n  return 42;\n}\n");
+    const goodCut = verifyCut({
+      checkCommand: `${JSON.stringify(process.execPath)} -e "process.exit(0)"`,
+      revertOnFail: true,
+      cwd: repo,
+      homeDir: home,
+      env: {},
+    });
+    assert.equal(goodCut.passed, true);
+    assert.equal(goodCut.reverted, false);
+    assert.match(goodCut.netStat, /deletion/);
+
+    // 4. CLI fallback bin/crowbar.ts
+    const cliPath = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..", "bin", "crowbar.ts");
+    const cliOut = execFileSync(
+      process.execPath,
+      ["--no-warnings", "--experimental-strip-types", cliPath, "sweep-audit", "calc", "--json"],
+      { cwd: repo, encoding: "utf8" }
+    );
+    const parsedCli = JSON.parse(cliOut);
+    assert.equal(parsedCli.term, "calc");
+    assert.ok(parsedCli.totalHits >= 1);
   } finally {
     fx.cleanup();
   }

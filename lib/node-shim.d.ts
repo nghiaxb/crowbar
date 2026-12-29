@@ -169,6 +169,7 @@ declare module "node:child_process" {
   export function execFileSync(file: string, args?: ReadonlyArray<string>, options?: ExecSyncOptions): Buffer | string;
   export function execSync(command: string, options: ExecSyncOptions & { encoding: "utf8" }): string;
   export function spawnSync(file: string, args: ReadonlyArray<string>, options: ExecSyncOptions & { encoding: "utf8" }): SpawnResult;
+  export function spawnSync(command: string, options: ExecSyncOptions & { encoding: "utf8"; shell: boolean }): SpawnResult;
   export function spawn(file: string, args?: ReadonlyArray<string>, options?: Record<string, unknown>): ChildProcess;
 }
 
