@@ -8,7 +8,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { resolveDataDir, findProjectRoot, getProjectKey } from "../lib/paths.ts";
 import { isGitWorkTree, isTrackedInHead } from "../lib/git.ts";
 import { hotspotChurn } from "../lib/hotspot-churn.ts";
-import { openPage, isReport, renderReport, writeReportPage } from "../lib/report-page.ts";
+import { openPage, opensAlone, isReport, renderReport, writeReportPage } from "../lib/report-page.ts";
 import { finishCut, revertCut, snapshotCut } from "../lib/cut.ts";
 
 function makeTempDir(prefix = "crowbar-ng-"): { dir: string; cleanup: () => void } {
@@ -549,6 +549,35 @@ test("report page: a ticked claim can be answered with a choice and a note", () 
   assert.equal(say([true, "Fix", ""], [false, "Explain", "left over"], [true, "Fix", " "]), "Fix 1, 3");
   assert.equal(say([true, "Not a bug", "by design"], [true, "Explain", ""], [true, "Fix", "use v-model"], [true, "Fix", ""]), "Fix 4\nFix 3: use v-model\nExplain 2\nNot a bug 1: by design");
   assert.equal(say([false, "Fix", ""]), "");
+});
+
+test("report page: claims in a table are cards too, and other tables stay tables", () => {
+  const head = "## Claims\n\n**1. [HIGH] Refund** (`a.py:3`)\n- **Fix:** cap it\n\n**2. [MEDIUM] Log** (`b.py:4`)\n- **Fix:** log it\n\n";
+  const low = "**LOW and INFO**\n\n| # | Claim | Evidence | Fix |\n|---|---|---|---|\n| 3 | Old hint | `c.py:5` | Drop `a \\| b` |\n| 4 | INFO: Two constants | `d.py:6` | Share |\n\n";
+  const index = "## Verdict\n\n- **Ready:** no\n\n**HIGH and MEDIUM:**\n1. [HIGH] Refund: `a.py:3`\n2. [MEDIUM] Log: `b.py:4`\n\nShall I fix 1?\n";
+  const { html, claims } = renderReport(head + low + index);
+  assert.deepEqual(claims.map((c) => [c.number, c.tag, c.title]), [[1, "HIGH", "Refund (a.py:3)"], [2, "MEDIUM", "Log (b.py:4)"], [3, "LOW", "Old hint"], [4, "INFO", "Two constants"]]);
+  assert.match(html, /<strong>Fix:<\/strong> Drop <code>a \| b<\/code>/);
+  assert.doesNotMatch(html, /<table>/);
+  // The sidebar lists all four, so the report's index of the first two goes, with its label.
+  assert.doesNotMatch(html, /HIGH and MEDIUM:/);
+  assert.deepEqual(renderReport("| # | Level | Claim |\n|--|--|--|\n| 1 | High | A |\n| 2 | **Low** | B |").claims.map((c) => [c.tag, c.title]), [["High", "A"], ["Low", "B"]]);
+
+  const count = (table: string) => renderReport(head + table).claims.length;
+  assert.equal(count("## Checked\n\n| # | Requirement | Verdict |\n|--|--|--|\n| 3 | Export | met |"), 2);
+  assert.equal(count("## High-level view\n\n| # | Part |\n|--|--|\n| 3 | API |"), 2);
+  assert.equal(count("## Summary\n\n| # | Level | Claim |\n|--|--|--|\n| 1 | HIGH | Refund |\n| 2 | MEDIUM | Log |"), 2);
+  assert.equal(isReport("**LOW**\n\n| # | Claim | Fix |\n|--|--|--|\n| 1 | A | x |"), false);
+  // A verification answers with a table alone: a few rows with a level and a place make it a report.
+  const verified = (n: number) => "| # | Level | Result | Starts at |\n|--|--|--|--|\n" + Array.from({ length: n }, (_, i) => `| ${i + 1} | ${i ? "LOW" : "**MEDIUM**"} | Loops | \`a.py:${i + 1}\` |`).join("\n");
+  assert.deepEqual([isReport(verified(4)), isReport(verified(3)), isReport(verified(4).replaceAll(".py:", " "))], [true, false, false]);
+  assert.deepEqual(renderReport(verified(4)).claims.map((c) => [c.tag, c.place])[0], ["MEDIUM", "a.py:1"]);
+});
+
+test("report page: a long report opens by itself, and in VS Code any report does", () => {
+  assert.deepEqual([9, 10].map((n) => opensAlone(n, "cli")), [false, true]);
+  assert.deepEqual([0, 1].map((n) => opensAlone(n, "claude-vscode")), [false, true]);
+  assert.deepEqual([opensAlone(10), opensAlone(50, "sdk-cli")], [true, false]);
 });
 
 test("report page: the page names the language of its prose", () => {

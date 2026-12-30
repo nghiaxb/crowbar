@@ -197,3 +197,56 @@ test("a repo with a data map gets a pointer to it on every host, and none when t
     sb.cleanup();
   }
 });
+
+test("answers: a finding the user called not a bug is named to later reviews until its code changes", () => {
+  const sb = makeSandbox();
+  try {
+    const { onEvent, saveReport, storePath } = require("../hooks/answers");
+    const code = ["function a() {", "  return 1;", "}", "", "function load(month) {", "  return db.all(month);", "}", "", "function b() {", "  return 2;", "}"];
+    const file = path.join(sb.repoA, "src", "monthly.js");
+    const write = (lines) => fs.writeFileSync(file, lines.join("\n"));
+    fs.mkdirSync(path.dirname(file));
+    execFileSync("git", ["init", "-q", sb.repoA]);
+    write(code);
+    execFileSync("git", ["-C", sb.repoA, "add", "-A"]);
+    const claims = [
+      { number: 1, tag: "HIGH", title: "Any month (src/monthly.js:2)", place: "src/monthly.js:2" },
+      { number: 2, tag: "MEDIUM", title: "No paging (monthly.js:6)", place: "monthly.js:6" },
+      { number: 3, tag: "LOW", title: "No place", place: "" },
+      { number: 4, tag: "LOW", title: "Outside", place: "../../secret.js:1" },
+    ];
+    const send = (prompt, session_id = "s1") =>
+      onEvent({ hook_event_name: "UserPromptSubmit", prompt, session_id, cwd: sb.repoA }, sb.home)?.hookSpecificOutput.additionalContext;
+    const review = () => send("/crowbar:review", "s2");
+
+    saveReport({ session_id: "s1", cwd: sb.repoA }, claims, sb.home);
+    assert.equal(review(), undefined);
+    // Numbers belong to the session that saw the report, and a sentence is not an answer.
+    assert.equal(send("Not a bug 2: 300 rows at most", "s9"), undefined);
+    assert.equal(send("is this not a bug 2 really"), undefined);
+
+    const told = send("Fix 1\nNot a bug 2: 300 rows at most\nNot a bug 3, 4");
+    assert.match(told, /not a bug: 2\./);
+    assert.match(told, /Not remembered: 3, 4,/);
+    assert.match(review(), /- \[MEDIUM\] No paging \(monthly\.js:6\) \(src\/monthly\.js\)\. The user's reason: 300 rows at most/);
+    assert.doesNotMatch(review(), /Any month/);
+    // The same list when the agent loads the skill itself, and nothing for another skill or project.
+    const skill = (name, cwd) => onEvent({ hook_event_name: "PostToolUse", tool_name: "Skill", tool_input: { skill: name }, cwd }, sb.home);
+    assert.match(skill("crowbar:review", path.join(sb.repoA, "src")).hookSpecificOutput.additionalContext, /No paging/);
+    assert.equal(skill("crowbar:grill", sb.repoA), null);
+    assert.equal(skill("crowbar:review", sb.repoB), null);
+
+    write(["// moved", "", ...code]);
+    assert.match(review(), /No paging/);
+    write(code.map((l) => l.replace("db.all(month)", "db.all()")));
+    assert.equal(review(), undefined);
+    write(code);
+    send("Fix 2");
+    assert.equal(review(), undefined);
+
+    fs.writeFileSync(storePath(sb.repoA, sb.home), "{bad json");
+    assert.equal(review(), undefined);
+  } finally {
+    sb.cleanup();
+  }
+});

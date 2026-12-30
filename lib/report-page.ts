@@ -12,6 +12,10 @@ export interface ReportClaim {
   title: string;
   /** False for a line that only names the claim, as in an index. */
   explained: boolean;
+  /** True for a claim that the report gives as a row of a table. */
+  row: boolean;
+  /** The first "file:line" of its title, else of its text, or "". */
+  place: string;
 }
 
 export interface ReportPage {
@@ -28,16 +32,23 @@ const CLAIM = /^\s{0,3}(#{1,6}\s+)?(?:\*\*)?(\d{1,4})[.)]\s*(?:\*\*)?\s*(\*\*)?`
 const COLORS: Record<string, string> = { blocker: "top", high: "high", medium: "mid", low: "low", "fix first": "top", "pry out": "high", "clean up": "low" };
 /** From this many claims on, the page opens with a list of their titles to scan and jump from. */
 const LIST_FROM = 4;
+/** From this many claims on, a finished report opens in the browser. */
+const OPEN_FROM = 10;
 /** What the user can answer to a ticked claim, in the order of the copied message; the first is the default. */
 const ANSWERS = ["Fix", "Explain", "Not a bug"];
 /** The place at the end of a rendered title: "(<code>file:1</code>)" or ": <code>file:1</code>". */
 const PLACE = /\s*(?:\((?:[^()<]*<code>[^<]*<\/code>)+[^()<]*\)|[:–—-]\s*<code>[^<]*<\/code>)\s*$/;
+const FILE_LINE = /[A-Za-z_.][\w./\\-]*(?::\d+|#L\d+)/;
 const LEVELS = new Set([...Object.keys(COLORS), "info"]);
+/** A level where prose may stand too, so only as reports spell it: "High-level view" names none. */
+const LEVEL = /\b(BLOCKER|HIGH|MEDIUM|LOW|INFO|Fix first|Pry out|Clean up)\b/;
+const LEVEL_FIRST = new RegExp(`^[\\[*\`]*${LEVEL.source}(?:[\\]*\`]+:?|:)\\s*`);
 
 const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const indentOf = (line: string): number => line.length - line.trimStart().length;
 const isBlank = (line: string | undefined): boolean => line === undefined || line.trim() === "";
 const isRow = (line: string | undefined): boolean => line !== undefined && line.includes("|");
+const cellsOf = (line: string): string[] => line.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
 const isRule = (line: string | undefined): boolean => isRow(line) && /^[\s|:-]+$/.test(line as string) && (line as string).includes("-");
 
 function inline(text: string): string {
@@ -53,8 +64,7 @@ function inline(text: string): string {
 }
 
 function tableRow(line: string, cell: string): string {
-  const cells = line.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/);
-  return `<tr>${cells.map((c) => `<${cell}>${inline(c.trim().replace(/\\\|/g, "|"))}</${cell}>`).join("")}</tr>`;
+  return `<tr>${cellsOf(line).map((c) => `<${cell}>${inline(c)}</${cell}>`).join("")}</tr>`;
 }
 
 /** The end of the list item that starts at `start`: its own lines, and what is indented under it. */
@@ -123,7 +133,10 @@ class Renderer {
       const isClaim = claim && !this.claims.some((c) => c.number === Number(claim[2])) && (claimStop > i + 1 || !explained.has(Number(claim[2])));
       if (claim && isClaim) {
         if (listAt < 0) listAt = out.length;
-        out.push(this.claim(claim, lines.slice(i + 1, claimStop)));
+        let title = claim[6].trim();
+        // An opening ** before the tag closes inside the title.
+        if ((title.split("**").length - 1) % 2 === 1) title = title.replace("**", "");
+        out.push(this.claim(Number(claim[2]), claim[4].trim(), title, lines.slice(i + 1, claimStop)));
         i = claimStop;
         continue;
       }
@@ -150,6 +163,13 @@ class Renderer {
       if (isRow(line) && isRule(lines[i + 1])) {
         let end = i + 2;
         while (isRow(lines[end]) && !isBlank(lines[end])) end++;
+        const rows = top ? this.claimRows(lines, i, end, explained) : [];
+        if (rows.length) {
+          if (listAt < 0) listAt = out.length;
+          out.push(...rows.map((c) => this.claim(c.number, c.tag, c.title, c.rest, true)));
+          i = end;
+          continue;
+        }
         const body = lines.slice(i + 2, end).map((l) => tableRow(l, "td"));
         out.push(`<div class="table"><table><thead>${tableRow(line, "th")}</thead><tbody>${body.join("")}</tbody></table></div>`);
         i = end;
@@ -193,11 +213,40 @@ class Renderer {
     return out.join("\n");
   }
 
-  /** The report's own index of every claim is for the chat: here the list above replaces it, and its heading when nothing else is under it. */
+  /**
+   * The claims of the table at `start`, when each of its rows is one: a number no other claim has, and a level, in the row
+   * or in the label above the table. Any other table, such as a summary or the requirements, stays a table.
+   */
+  private claimRows(lines: string[], start: number, end: number, explained: Map<number, string>): { number: number; tag: string; title: string; rest: string[] }[] {
+    let at = start - 1;
+    while (at >= 0 && !HEADING.test(lines[at]) && !/^\s*\*\*[^*]+\*\*:?\s*$/.test(lines[at])) at--;
+    const above = LEVEL.exec(lines[at] ?? "")?.[1];
+    const names = cellsOf(lines[start]);
+    const seen = new Set([...explained.keys(), ...this.claims.map((c) => c.number)]);
+    const rows = [];
+    for (const line of lines.slice(start + 2, end)) {
+      const cells = cellsOf(line);
+      const number = /^\**(\d{1,4})[.)]?\**$/.exec(cells[0])?.[1];
+      const plain = cells.map((c) => c.replace(/[[\]*`]/g, "").trim());
+      const levelAt = plain.findIndex((c) => LEVELS.has(c.toLowerCase()));
+      const fields = cells.map((text, i) => ({ name: names[i], text })).filter((f, i) => i > 0 && i !== levelAt && f.text);
+      const first = LEVEL_FIRST.exec(fields[0]?.text ?? "");
+      const tag = levelAt > 0 ? plain[levelAt] : first?.[1] ?? above;
+      if (!number || !tag || !fields.length || seen.has(Number(number))) return [];
+      seen.add(Number(number));
+      const title = levelAt > 0 || !first ? fields[0].text : fields[0].text.slice(first[0].length);
+      rows.push({ number: Number(number), tag, title, rest: fields.slice(1).map((f) => (f.name ? `- **${f.name.replace(/\*\*/g, "")}:** ${f.text}` : `- ${f.text}`)) });
+    }
+    return rows;
+  }
+
+  /** The report's own index is for the chat: here the list above replaces it, and its heading when nothing else is under it. Claims in a table need no line in it. */
   private dropIndex(blocks: string[]): void {
-    const at = blocks.findIndex((b) => /^<ol>(<li value="\d+"><a href="#claim-\d+">.*<\/a><\/li>)+<\/ol>$/.test(b) && new Set(b.match(/href="#claim-\d+"/g)).size === this.claims.length);
+    const at = blocks.findIndex((b) => /^<ol>(<li value="\d+"><a href="#claim-\d+">.*<\/a><\/li>)+<\/ol>$/.test(b) && new Set(b.match(/href="#claim-\d+"/g)).size >= this.claims.filter((c) => !c.row).length);
     if (at < 0) return;
-    const alone = /^<h[2-6]>/.test(blocks[at - 1] ?? "") && /^<h[1-6]>|^$/.test(blocks[at + 1] ?? "");
+    const before = blocks[at - 1] ?? "";
+    // A bold line that ends in a colon only introduces the index; a heading may have more under it.
+    const alone = /^<p><strong>[^<]*(:<\/strong>|<\/strong>:)<\/p>$/.test(before) || (/^<h[2-6]>/.test(before) && /^<h[1-6]>|^$/.test(blocks[at + 1] ?? ""));
     blocks.splice(alone ? at - 1 : at, alone ? 2 : 1);
   }
 
@@ -227,14 +276,10 @@ class Renderer {
     return end;
   }
 
-  private claim(m: RegExpExecArray, rest: string[]): string {
-    const number = Number(m[2]);
-    const tag = m[4].trim();
-    let title = m[6].trim();
-    // An opening ** before the tag closes inside the title.
-    if ((title.split("**").length - 1) % 2 === 1) title = title.replace("**", "");
+  private claim(number: number, tag: string, title: string, rest: string[], row = false): string {
     const explained = rest.some((l) => !isBlank(l));
-    this.claims.push({ number, tag, title: title.replace(/\*\*|`/g, ""), explained });
+    const place = FILE_LINE.exec(title)?.[0] ?? FILE_LINE.exec(rest.join("\n"))?.[0] ?? "";
+    this.claims.push({ number, tag, title: title.replace(/\*\*|`/g, ""), explained, row, place });
     const body = explained ? this.render(dedent(rest)) : "";
     const color = COLORS[tag.toLowerCase()] ?? "other";
     const key = escapeHtml(tag.toLowerCase());
@@ -415,9 +460,11 @@ ${body}
   return { html, claims };
 }
 
-/** A review or scan report, not another numbered list: a claim with more below its title, under a known level or, when the level is translated, with its place. */
+/** A review or scan report, not another numbered list: a claim with more below its title, under a known level or, when the level is translated, with its place. In a table, as when claims were verified, it takes a few rows with a level and a place. */
 export function isReport(markdown: string): boolean {
-  return renderReport(markdown).claims.some((c) => c.explained && (LEVELS.has(c.tag.toLowerCase()) || (c.tag.length > 1 && /[A-Za-z_][\w./\\-]*(:\d+|#L\d+)/.test(c.title))));
+  const { claims } = renderReport(markdown);
+  if (claims.filter((c) => c.row && c.explained && c.place).length >= LIST_FROM) return true;
+  return claims.some((c) => c.explained && !c.row && (LEVELS.has(c.tag.toLowerCase()) || (c.tag.length > 1 && FILE_LINE.test(c.title))));
 }
 
 export function writeReportPage(file: string): ReportPage {
@@ -430,6 +477,13 @@ export function writeReportPage(file: string): ReportPage {
   const { html, claims } = renderReport(fs.readFileSync(source, "utf8"));
   fs.writeFileSync(htmlPath, html, "utf8");
   return { htmlPath, claims };
+}
+
+/** Whether a finished report opens by itself. VS Code's chat panel does not show the hook's line with the path, so there any report does. */
+export function opensAlone(claims: number, entrypoint = ""): boolean {
+  // `claude -p` has nobody in front of the screen.
+  if (entrypoint.startsWith("sdk")) return false;
+  return claims >= (entrypoint === "claude-vscode" ? 1 : OPEN_FROM);
 }
 
 /** Opens the page in the default browser, and says whether it tried: not over SSH, in CI or without a screen. */
