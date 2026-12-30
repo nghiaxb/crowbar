@@ -84,7 +84,7 @@ scan ──structural refactor──► grill ──settled plan──► build 
 /plugin install crowbar@crowbar
 ```
 
-From a local folder, give its path instead of `nghiaxb/crowbar`. The rules hook needs `node` on `PATH`. The MCP tools need Node 22.18 or newer and `git`; on an older Node the rest works. There is no `npm install` step. If you already keep similar rules in `~/.claude/CLAUDE.md`, remove them there so the agent does not read them twice.
+From a local folder, give its path instead of `nghiaxb/crowbar`. The hooks and the MCP tools need `node` 18 or newer on `PATH`, and the MCP tools `git`; without them the skills still work. There is no `npm install` or build step. If you already keep similar rules in `~/.claude/CLAUDE.md`, remove them there so the agent does not read them twice.
 
 To check or toggle always-on rules without uninstalling the plugin (keeping `review`, `grill`, `diagnose`, `scan`, `contracts` and `pry` available), run `/crowbar:mode status|on|main|off|reset` (add `--project` for the current repo only), or set `CROWBAR_RULES=on|main|off` in your shell or `.claude/settings.json`. State is stored in `~/.crowbar/state.json` outside your repos.
 
