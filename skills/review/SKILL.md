@@ -109,4 +109,4 @@ Write it in the user's language, headings and labels included, for a reader who 
    - **Cleanup**: the code to delete, merge into an existing helper, or split; or none, after checking for duplication, re-implemented helpers and mixed-job functions.
    - **Not verified**: what mattered but could not be checked.
 
-With no claims, parts 2, 3 and 5 drop out and Ready is yes, unless Not verified holds a changed screen or write path. When `crowbar_ui_triage` is available and there are verified claims, pass them to `crowbar_ui_triage` alongside the report so the user can triage and dispatch fixes in one click; before merging or deploying to production, suggest the crowbar `ship` skill when migrations, env config, or live endpoints changed.
+With no claims, parts 2, 3 and 5 drop out and Ready is yes, unless Not verified holds a changed screen or write path. When `crowbar_ui_triage` is available and there are verified claims, pass them to `crowbar_ui_triage` alongside the report so the user can triage and dispatch fixes in one click.

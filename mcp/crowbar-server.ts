@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { chestertonFence } from "../lib/chesterton-fence.ts";
 import { finishCut, formatRevert, revertCut, snapshotCut } from "../lib/cut.ts";
 import { hotspotChurn } from "../lib/hotspot-churn.ts";
-import { auditDeferrals, clearLedger, getLedger, recordDecision } from "../lib/ledger.ts";
+import { clearLedger, getLedger, recordDecision } from "../lib/ledger.ts";
 import { findProjectRoot } from "../lib/paths.ts";
 import { formatSweep, sweepAudit } from "../lib/sweep-audit.ts";
 
@@ -50,7 +50,7 @@ const TOOLS = [
   },
   {
     name: "crowbar_hotspot_churn",
-    description: "From git history: the files changed and fixed most, the pairs that change together, and `crowbar-defer:` markers.",
+    description: "From git history: the files changed and fixed most and the pairs that change together.",
     inputSchema: {
       type: "object",
       properties: { scopePath: { type: "string" }, limitCommits: { type: "number" }, topN: { type: "number" }, cwd: CWD },
@@ -72,12 +72,12 @@ const TOOLS = [
   },
   {
     name: "crowbar_ledger",
-    description: "Keep the user's settled decisions across context compaction (24 hours), or list `crowbar-defer:` markers that lack a trigger.",
+    description: "Keep the user's settled decisions across context compaction, for 24 hours.",
     _meta: { ui: { visibility: ["model", "app"] } },
     inputSchema: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["get", "record_batch", "audit_deferrals", "clear"] },
+        action: { type: "string", enum: ["get", "record_batch", "clear"] },
         decisions: {
           type: "array",
           items: {
@@ -213,8 +213,6 @@ function handleToolCall(name: string, rawArgs: unknown): Record<string, unknown>
       ...res.hotspots.map((h) => `- ${h.file}: ${h.commits} commits (${h.fixCommits} fixes)`),
       `Co-change coupled pairs (${res.coChanges.length}):`,
       ...res.coChanges.map((c) => `- ${c.fileA} <-> ${c.fileB} (${c.sharedCommits} shared, jaccard ${c.jaccard})`),
-      `Deferral markers (${res.deferrals.length}):`,
-      ...res.deferrals.map((d) => `- ${d.file}:${d.line} [trigger=${d.hasTrigger ? d.trigger : "MISSING"}] ${d.limit}`),
     ].join("\n");
     return { content: [{ type: "text", text }] };
   }
@@ -247,29 +245,12 @@ function handleToolCall(name: string, rawArgs: unknown): Record<string, unknown>
         const decision = typeof d.decision === "string" ? d.decision.trim() : "";
         if (topic && decision) {
           recorded++;
-          state = {
-            ...recordDecision({
-              topic,
-              category: String(d.category || "PLAN"),
-              decision,
-              reason: String(d.reason || ""),
-              cwd,
-            }),
-            contractsExcerpt: state.contractsExcerpt,
-          };
+          state = recordDecision({ topic, category: String(d.category || "PLAN"), decision, reason: String(d.reason || ""), cwd });
         }
       }
       return {
         content: [{ type: "text", text: `Recorded ${recorded} settled decision(s).` }],
         structuredContent: state,
-      };
-    }
-    if (action === "audit_deferrals") {
-      const deferrals = auditDeferrals({ cwd });
-      const missing = deferrals.filter((d) => !d.hasTrigger).length;
-      return {
-        content: [{ type: "text", text: `Found ${deferrals.length} crowbar-defer markers (${missing} missing upgrade triggers).` }],
-        structuredContent: { deferrals, missingTriggers: missing },
       };
     }
     if (action === "clear") {

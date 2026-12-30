@@ -46,22 +46,11 @@ export interface CoChangePair {
   jaccard: number;
 }
 
-export interface DeferralHit {
-  file: string;
-  line: number;
-  tag: string;
-  limit: string;
-  trigger: string | null;
-  hasTrigger: boolean;
-  raw: string;
-}
-
 export interface HotspotResult {
   scopePath: string;
   commitsAnalyzed: number;
   hotspots: HotspotEntry[];
   coChanges: CoChangePair[];
-  deferrals: DeferralHit[];
 }
 
 export interface CutFileState {

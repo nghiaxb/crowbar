@@ -56,24 +56,22 @@ With Crowbar, the agent works like one:
 - [`/crowbar:grill`](skills/grill/SKILL.md) interviews you about a plan before it is built, round by round, each question with a recommended answer. Beyond the plan's own decisions it asks where the change belongs, what it deletes, everything it reaches, and how it will be proven, then writes the settled plan.
 - [`/crowbar:diagnose`](skills/diagnose/SKILL.md) runs a hard bug down: a loop that reproduces it, a trace back to where it starts, a fix there with a test, and cleanup.
 - [`/crowbar:scan`](skills/scan/SKILL.md) audits a repo or module end to end (bugs, security, load, missing tests, patches, dead code, duplicated logic, unused dependencies and orphaned assets) with the repo's own linters and Crowbar's git churn/co-change analysis, then verifies every hit as a claim. Report only by default; when you ask it to fix selected findings, it cuts them one at a time, runs the repo's check after each cut and reverts any cut that breaks it.
-- [`/crowbar:contracts`](skills/contracts/SKILL.md) maintains a single living 1-page truth map at `.crowbar/contracts.md` (under 150 lines, updated in place): entities and units/invariants, critical `Writers → Readers` flows, untouchable external contracts, and active `crowbar-defer:` shortcuts—keeping fast vibe-coding and long brownfield sessions aligned across context compactions.
-- [`/crowbar:pry`](skills/pry/SKILL.md) untangles stacked patches, shims and duplicated seams safely: checks Chesterton's Fence history first, pins outer-boundary behaviour with a characterization test, pries one seam at a time (a cut that breaks the check is undone, only in its own files and with a backup, instead of patched over), and sweeps internal leftovers to zero.
-- [`/crowbar:ship`](skills/ship/SKILL.md) runs a pre-ship reality gate before opening a PR or deploying: old-data and rolling-deploy rollback safety (one-way vs two-way door), env/config/lockfile parity, and a real build + live smoke loop instead of mocked unit tests alone.
+- [`/crowbar:contracts`](skills/contracts/SKILL.md) keeps one map of the project's data in `.crowbar/contracts.md` (at most 150 lines, corrected in place): what each value means and in which unit, where it is written and read, and what outside systems depend on. Later sessions are pointed to it.
+- [`/crowbar:pry`](skills/pry/SKILL.md) untangles stacked patches, shims and duplicated seams safely: checks Chesterton's Fence history first, pins the behaviour at the outer boundary with a test (or a temporary check in a repo that keeps no tests), pries one seam at a time (a cut that breaks the check is undone, only in its own files and with a backup, instead of patched over), and sweeps internal leftovers to zero.
 - [`/crowbar:mode`](skills/mode/SKILL.md) checks or toggles Crowbar's always-on rules (`status`, `on`, `main`, `off`, `reset`) and mechanical lifecycle guards (`guards on|off|reset`, globally or with `--project`).
 - **Mechanical Hooks, Bundled Subagents & Zero-Dep MCP Tools + Interactive UI** (requires Node.js 22.18+):
-  - **Lifecycle Guards** (`hooks.json`, `hooks/claude-hooks.json`, `hooks/cursor-hooks.json`): a **Patch-Spiral Circuit Breaker** (trips on Claude Code and Antigravity when the same file is edited 3+ times across consecutive failing test, build or lint runs), a **Contract & Generated-File Guard** (blocks edits to `@generated`/synced copies and prompts before touching committed migrations or public API/DB schemas on Claude Code and Antigravity), and a **Compaction Anchor** (`<crowbar-anchor>` preserving settled `grill` decisions and `.crowbar/contracts.md` across Claude Code, Antigravity, and Cursor).
+  - **Lifecycle Guards** (`hooks.json`, `hooks/claude-hooks.json`, `hooks/cursor-hooks.json`): a **Patch-Spiral Circuit Breaker** (trips on Claude Code and Antigravity when the same file is edited 3+ times across consecutive failing test, build or lint runs), a **Contract & Generated-File Guard** (blocks edits to `@generated`/synced copies and prompts before touching committed migrations or public API/DB schemas on Claude Code and Antigravity), and a **Compaction Anchor** (`<crowbar-anchor>` carrying settled `grill` decisions, and a pointer to `.crowbar/contracts.md`, across Claude Code, Antigravity, and Cursor).
   - **Bundled Subagents** (`agents/`): `crowbar-reviewer` (fresh-eyes code reviewer without edit tools), `crowbar-screen-walker` (UI mock, empty/partial state & cross-screen walker), and `crowbar-tracer` (fast `Writers → Storage → Readers` mapper).
   - **Zero-Dep MCP Server & `SEP-1865` Interactive App** (`mcp/crowbar-server.js`, `cli/crowbar.js`, `mcp/ui/crowbar-app.html`): deterministic tools (`crowbar_sweep_audit`, `crowbar_chesterton_fence`, `crowbar_hotspot_churn`, `crowbar_cut`, `crowbar_ledger`) plus, in hosts that draw MCP Apps, a 1-click **Grill Decision Deck** (`crowbar_ui_grill`) and **Review/Scan Triage Board** (`crowbar_ui_triage`).
 
-The skills form a closed loop, as suggestions you choose to run:
+The skills point to each other, as suggestions you choose to run (`contracts` stands apart: its map serves them all):
 
 ```
-              ┌──────────────────── contracts (living 1-page truth map) ───────────────────┐
-              ▼                                                                            ▼
-scan ──► grill ──settled plan──► pry (untangle rot) / build ──► review ──ready──► ship
-           ▲                                                       │
-           │ second fix failed                                     │ cause unclear
-           └────────────────────── diagnose ◄──────────────────────┘
+scan ──structural refactor──► grill ──settled plan──► build ──► review
+                                ▲ │                               │
+              second fix failed │ └──patched code──► pry ──►──────┤
+                                │                                 │ cause unclear
+                                └────────── diagnose ◄────────────┘
 ```
 
 ## Install
@@ -87,7 +85,7 @@ scan ──► grill ──settled plan──► pry (untangle rot) / build ─�
 
 From a local folder, give its path instead of `nghiaxb/crowbar`. The rules hook needs `node` on `PATH`. The lifecycle guards and the MCP tools need Node 22.18 or newer and `git`: on an older Node the guards stay off, which `/crowbar:mode` says, and the rest works. There is no `npm install` step. If you already keep similar rules in `~/.claude/CLAUDE.md`, remove them there so the agent does not read them twice.
 
-To check or toggle always-on rules or mechanical guards without uninstalling the plugin (keeping `review`, `grill`, `diagnose`, `scan`, `contracts`, `pry`, and `ship` available), run `/crowbar:mode status|on|main|off|reset` or `/crowbar:mode guards on|off|reset` (add `--project` for the current repo only), or set `CROWBAR_RULES=on|main|off` / `CROWBAR_GUARDS=on|off`. State is stored in `~/.crowbar/state.json` outside your repos.
+To check or toggle always-on rules or mechanical guards without uninstalling the plugin (keeping `review`, `grill`, `diagnose`, `scan`, `contracts` and `pry` available), run `/crowbar:mode status|on|main|off|reset` or `/crowbar:mode guards on|off|reset` (add `--project` for the current repo only), or set `CROWBAR_RULES=on|main|off` / `CROWBAR_GUARDS=on|off`. State is stored in `~/.crowbar/state.json` outside your repos.
 
 ### Other agents
 

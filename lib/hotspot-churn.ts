@@ -1,46 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import { getGitPrefix, gitExec, isGitWorkTree, normalizeSlashes, searchRepoLines, shouldSkipRelPath } from "./git.ts";
-import type { CoChangePair, DeferralHit, HotspotEntry, HotspotResult } from "./types.ts";
+import { getGitPrefix, gitExec, isGitWorkTree, normalizeSlashes, shouldSkipRelPath } from "./git.ts";
+import type { CoChangePair, HotspotEntry, HotspotResult } from "./types.ts";
 
 const FIX_RE = /\b(fix|bug|revert|hotfix|patch)\b/i;
-
-export function parseDeferralLine(file: string, line: number, text: string): DeferralHit | null {
-  const m = text.match(/crowbar-defer:\s*(.+)$/i);
-  if (!m) return null;
-  const payload = m[1].trim();
-  const arrowMatch = payload.match(/^(.*?)\s*(?:->|=>)\s*(.+)$/);
-  if (arrowMatch && arrowMatch[1].trim() && arrowMatch[2].trim()) {
-    return {
-      file,
-      line,
-      tag: "crowbar-defer",
-      limit: arrowMatch[1].trim(),
-      trigger: arrowMatch[2].trim(),
-      hasTrigger: true,
-      raw: text.trim(),
-    };
-  }
-  return {
-    file,
-    line,
-    tag: "crowbar-defer",
-    limit: payload,
-    trigger: null,
-    hasTrigger: false,
-    raw: text.trim(),
-  };
-}
-
-export function scanDeferralsInDir(targetDir: string): DeferralHit[] {
-  const hits = searchRepoLines(targetDir, ["crowbar-defer:"]);
-  const out: DeferralHit[] = [];
-  for (const h of hits) {
-    const parsed = parseDeferralLine(h.file, h.line, h.text);
-    if (parsed) out.push(parsed);
-  }
-  return out;
-}
 
 export function hotspotChurn(opts: {
   scopePath?: string;
@@ -57,15 +20,14 @@ export function hotspotChurn(opts: {
   const scopeLabel = opts.scopePath ? normalizeSlashes(opts.scopePath) : ".";
 
   if (!fs.existsSync(rawTarget)) {
-    return { scopePath: scopeLabel, commitsAnalyzed: 0, hotspots: [], coChanges: [], deferrals: [] };
+    return { scopePath: scopeLabel, commitsAnalyzed: 0, hotspots: [], coChanges: [] };
   }
   const isSingleFile = fs.statSync(rawTarget).isFile();
   const targetDir = isSingleFile ? path.dirname(rawTarget) : rawTarget;
   const singleFileName = isSingleFile ? path.basename(rawTarget) : null;
-  const deferrals = isSingleFile ? [] : scanDeferralsInDir(targetDir);
 
   if (!isGitWorkTree(targetDir)) {
-    return { scopePath: scopeLabel, commitsAnalyzed: 0, hotspots: [], coChanges: [], deferrals };
+    return { scopePath: scopeLabel, commitsAnalyzed: 0, hotspots: [], coChanges: [] };
   }
 
   let rawLog = "";
@@ -81,7 +43,7 @@ export function hotspotChurn(opts: {
       singleFileName || ".",
     ]);
   } catch {
-    return { scopePath: scopeLabel, commitsAnalyzed: 0, hotspots: [], coChanges: [], deferrals };
+    return { scopePath: scopeLabel, commitsAnalyzed: 0, hotspots: [], coChanges: [] };
   }
 
   const fileCommitSets = new Map<string, Set<string>>();
@@ -164,6 +126,5 @@ export function hotspotChurn(opts: {
     commitsAnalyzed,
     hotspots,
     coChanges: coChanges.slice(0, topN),
-    deferrals,
   };
 }

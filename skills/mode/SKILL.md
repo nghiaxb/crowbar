@@ -5,7 +5,7 @@ description: Use when the user asks to check, turn on, turn off, or change Crowb
 
 # Crowbar mode
 
-Check or change whether Crowbar injects its always-on rules automatically and whether its mechanical lifecycle guards (`Patch-Spiral Circuit Breaker`, `Contract & Generated-File Guard`) are active. On-demand skills (`review`, `grill`, `diagnose`, `scan`, `contracts`, `pry`, `ship`) keep working in every mode.
+Check or change whether Crowbar injects its always-on rules automatically and whether its mechanical lifecycle guards (`Patch-Spiral Circuit Breaker`, `Contract & Generated-File Guard`) are active. On-demand skills (`review`, `grill`, `diagnose`, `scan`, `contracts`, `pry`) keep working in every mode.
 
 ## Modes
 

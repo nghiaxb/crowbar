@@ -6,6 +6,7 @@ const os = require("os");
 const path = require("path");
 const { projectRoot, projectKey, resolveHomeDir } = require("./state");
 
+const CONTRACTS_MAP = ".crowbar/contracts.md";
 const MAX_ANCHOR_CHARS = 1500;
 const DECISION_TTL_MS = 24 * 60 * 60 * 1000;
 const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
@@ -20,22 +21,6 @@ function getLedgerPath({ cwd = process.cwd(), env = process.env, homeDir = resol
   const root = projectRoot(cwd);
   const hash = crypto.createHash("sha1").update(projectKey(root)).digest("hex").slice(0, 12);
   return path.join(resolveDataDir(env, homeDir), "ledgers", `${hash}.json`);
-}
-
-function readContractsExcerpt(root, maxChars = 700) {
-  for (const rel of [".crowbar/contracts.md", "docs/CONTRACTS.md", "CONTRACTS.md"]) {
-    const p = path.join(root, rel);
-    if (fs.existsSync(p)) {
-      try {
-        const raw = fs.readFileSync(p, "utf8").trim();
-        if (!raw) continue;
-        return raw.length > maxChars ? raw.slice(0, maxChars) + "\n..." : raw;
-      } catch {
-        // Ignore unreadable candidate
-      }
-    }
-  }
-  return null;
 }
 
 function readFreshDecisions(file, nowMs = Date.now()) {
@@ -57,19 +42,21 @@ function readFreshDecisions(file, nowMs = Date.now()) {
 function buildCompactAnchor({ cwd = process.cwd(), env = process.env, homeDir = resolveHomeDir(env) } = {}) {
   const root = projectRoot(cwd);
   const decisions = readFreshDecisions(getLedgerPath({ cwd: root, env, homeDir }));
-  const contractsExcerpt = readContractsExcerpt(root);
-  if (decisions.length === 0 && !contractsExcerpt) return null;
+  const hasMap = fs.existsSync(path.join(root, CONTRACTS_MAP));
+  if (decisions.length === 0 && !hasMap) return null;
 
-  const lines = ["<crowbar-anchor>", "Active settled decisions and data contracts (preserved across compaction):"];
+  const lines = ["<crowbar-anchor>"];
   if (decisions.length > 0) {
-    lines.push("## Settled Decisions");
+    lines.push("## Settled decisions (still in force)");
     for (const d of decisions.slice(-10)) {
       lines.push(`- [${d.category || "PLAN"}] ${d.topic}: ${d.decision} (${d.reason || ""})`);
     }
   }
-  if (contractsExcerpt) {
-    lines.push("## Data & External Contracts");
-    lines.push(contractsExcerpt);
+  if (hasMap) {
+    lines.push(
+      `${CONTRACTS_MAP} maps this project's data: units, who writes and reads each value, what outside systems depend on. ` +
+        "Read what it says on the data you are about to touch, and correct a line that your change makes false."
+    );
   }
   lines.push("</crowbar-anchor>");
 
@@ -104,7 +91,6 @@ function pruneStale({ env = process.env, homeDir = resolveHomeDir(env) } = {}) {
 module.exports = {
   resolveDataDir,
   getLedgerPath,
-  readContractsExcerpt,
   readFreshDecisions,
   buildCompactAnchor,
   clearDecisions,

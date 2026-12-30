@@ -10,7 +10,7 @@ import { isGitWorkTree, isTrackedInHead, searchRepoLines } from "../lib/git.ts";
 import { expandIdentifierVariants, formatSweep, sweepAudit, variantMatcher } from "../lib/sweep-audit.ts";
 import { chestertonFence } from "../lib/chesterton-fence.ts";
 import { hotspotChurn } from "../lib/hotspot-churn.ts";
-import { recordDecision, getLedger, buildCompactAnchor, auditDeferrals } from "../lib/ledger.ts";
+import { recordDecision, getLedger, buildCompactAnchor } from "../lib/ledger.ts";
 import { finishCut, revertCut, snapshotCut } from "../lib/cut.ts";
 import { checkOutcome } from "../lib/check-command.ts";
 import { evaluatePreToolGuard, recordPostToolAndCheckSpiral, consumePendingSpiralNotice } from "../lib/guards.ts";
@@ -168,11 +168,11 @@ test("Task 2: chestertonFence traces git line-range and symbol history with co-c
   }
 });
 
-test("Task 2: hotspotChurn ranks churn/fix commits, detects co-change coupling, works in subfolders, and collects deferrals", () => {
+test("Task 2: hotspotChurn ranks churn/fix commits, detects co-change coupling, and works in subfolders", () => {
   const fx = makeTempDir();
   try {
     fs.mkdirSync(path.join(fx.dir, "src"), { recursive: true });
-    fs.writeFileSync(path.join(fx.dir, "src", "writer.ts"), "// crowbar-defer: single-process lock -> move to Redis at >1 worker\nexport const w = 1;\n");
+    fs.writeFileSync(path.join(fx.dir, "src", "writer.ts"), "export const w = 1;\n");
     fs.writeFileSync(path.join(fx.dir, "src", "reader.ts"), "export const r = 1;\n");
     fs.writeFileSync(path.join(fx.dir, "src", "tiếng-việt.ts"), "export const v = 1;\n");
 
@@ -181,7 +181,7 @@ test("Task 2: hotspotChurn ranks churn/fix commits, detects co-change coupling, 
     execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@e.com", "commit", "-qm", "feat: init"], { cwd: fx.dir });
 
     for (let i = 2; i <= 3; i++) {
-      fs.writeFileSync(path.join(fx.dir, "src", "writer.ts"), `// crowbar-defer: single-process lock -> move to Redis at >1 worker\nexport const w = ${i};\n`);
+      fs.writeFileSync(path.join(fx.dir, "src", "writer.ts"), `export const w = ${i};\n`);
       fs.writeFileSync(path.join(fx.dir, "src", "reader.ts"), `export const r = ${i};\n`);
       execFileSync("git", ["add", "-A"], { cwd: fx.dir });
       execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@e.com", "commit", "-qm", `fix: sync writer and reader ${i}`], { cwd: fx.dir });
@@ -190,15 +190,12 @@ test("Task 2: hotspotChurn ranks churn/fix commits, detects co-change coupling, 
     const res = hotspotChurn({ scopePath: "src", cwd: fx.dir });
     assert.ok(res.hotspots.some((h) => h.file === "writer.ts" && h.commits === 3 && h.fixCommits === 2));
     assert.ok(res.coChanges.some((c) => c.fileA === "reader.ts" && c.fileB === "writer.ts" && c.sharedCommits === 3 && c.jaccard === 1));
-    assert.equal(res.deferrals.length, 1);
-    assert.equal(res.deferrals[0].hasTrigger, true);
-    assert.equal(res.deferrals[0].file, "writer.ts");
   } finally {
     fx.cleanup();
   }
 });
 
-test("Task 3: ledger upserts decisions in place, builds <crowbar-anchor>, and audits triggerless deferrals", () => {
+test("Task 3: ledger upserts decisions in place, and the anchor carries them with a pointer to the data map", () => {
   const fx = makeTempDir();
   try {
     const home = path.join(fx.dir, "home");
@@ -211,11 +208,6 @@ test("Task 3: ledger upserts decisions in place, builds <crowbar-anchor>, and au
       path.join(repo, ".crowbar", "contracts.md"),
       "# System Contracts\n- Order.total_cents: integer >= 0 (never float dollars)\n"
     );
-    fs.writeFileSync(
-      path.join(repo, "src", "cache.ts"),
-      "// crowbar-defer: in-memory cache only\n// crowbar-defer: single SQLite writer -> switch to Postgres at >50 rps\n"
-    );
-
     recordDecision({
       topic: "Money unit",
       category: "MEANING",
@@ -239,18 +231,15 @@ test("Task 3: ledger upserts decisions in place, builds <crowbar-anchor>, and au
     const state = getLedger({ cwd: repo, homeDir: home, env: {} });
     assert.equal(state.decisions.length, 1);
     assert.equal(state.decisions[0].decision, "Store integer cents everywhere");
-    assert.match(state.contractsExcerpt || "", /Order\.total_cents/);
 
     const anchor = buildCompactAnchor({ cwd: repo, homeDir: home, env: {} });
     assert.ok(anchor && anchor.includes("<crowbar-anchor>"));
     assert.ok(anchor.includes("Store integer cents everywhere"));
-    assert.ok(anchor.includes("Order.total_cents"));
+    // The map itself stays in its file: a cut-off copy would hide what it left out.
+    assert.match(anchor, /\.crowbar\/contracts\.md maps this project's data/);
+    assert.ok(!anchor.includes("Order.total_cents"));
     assert.ok(anchor.length <= 1500);
 
-    const deferrals = auditDeferrals({ cwd: repo });
-    assert.equal(deferrals.length, 2);
-    assert.equal(deferrals[0].hasTrigger, false);
-    assert.equal(deferrals[1].hasTrigger, true);
   } finally {
     fx.cleanup();
   }
@@ -825,7 +814,7 @@ test("Task 5: MCP stdio server handles split/coalesced UTF-8 Content-Length fram
   }
 });
 
-test("Task 6: bundled subagents, contracts/pry/ship skills, and README hand-off diagram are complete and concise", () => {
+test("Task 6: bundled subagents, contracts and pry skills, and README hand-off diagram are complete and concise", () => {
   const reviewer = fs.readFileSync(path.resolve("agents", "crowbar-reviewer.md"), "utf8");
   assert.match(reviewer, /^---\r?\n[\s\S]*disallowedTools:.*Write.*Edit/m);
 
@@ -834,7 +823,7 @@ test("Task 6: bundled subagents, contracts/pry/ship skills, and README hand-off 
     assert.equal(fs.existsSync(p), true, `agents/${agent} must exist`);
   }
 
-  for (const skill of ["contracts", "pry", "ship"]) {
+  for (const skill of ["contracts", "pry"]) {
     const p = path.resolve("skills", skill, "SKILL.md");
     assert.equal(fs.existsSync(p), true, `skills/${skill}/SKILL.md must exist`);
     const content = fs.readFileSync(p, "utf8").replace(/\r\n/g, "\n");
@@ -844,8 +833,7 @@ test("Task 6: bundled subagents, contracts/pry/ship skills, and README hand-off 
   const readme = fs.readFileSync(path.resolve("README.md"), "utf8");
   assert.match(readme, /\/crowbar:contracts/);
   assert.match(readme, /\/crowbar:pry/);
-  assert.match(readme, /\/crowbar:ship/);
-  assert.match(readme, /contracts.*grill|pry.*review|review.*ship/s);
+  assert.match(readme, /pry.*review/s);
 });
 
 test("Review Regression A: sweepAudit keeps exact input casing/OAuth, classifies src/memory/*.ts as internal, nested package.json exports as contract, and ignores prefix-x-*", () => {

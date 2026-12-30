@@ -11,7 +11,7 @@ Pry stacked patches, wrappers, and duplicated seams out of working code safely: 
 
 - Before deleting an odd branch or workaround, check **why** it was written using `crowbar_chesterton_fence` (or `node "<skill-dir>/../../cli/crowbar.js" fence --file <path> --lines <a-b>` / `git log -L`). Note any bug or edge case it guarded and the tests committed with it.
 - Check whether an **outer-boundary test** (HTTP handler, CLI run, public module entrypoint—using real data rather than internal mocks) already exercises the behaviour, including old-format data if relevant.
-- If no test goes **red** when the target path breaks, write a small **characterization test** at that outer boundary first and watch it pass on the current code. If the boundary cannot be reached by any automated check, stop and tell the user before prying.
+- If no test goes **red** when the target path breaks, write a small **characterization test** at that outer boundary first and watch it pass on the current code. In a repo that keeps no tests, make it a temporary script instead, and delete it after the last cut. If the boundary cannot be reached by any automated check, stop and tell the user before prying.
 
 **Done:** you know why the old code existed and have one fast command that turns red if outer behaviour regresses.
 
@@ -23,7 +23,9 @@ Work seam by seam, never in one giant unverified rewrite:
 2. **Move logic to the origin** and delete one wrapper, flag, shim, or duplicated block.
 3. **Run the boundary check** yourself.
    - **Green**: `action: "done"` (`cut done`), then the next seam.
-   - **Red**, and the failure comes from the cut (not from a mistyped command, a timeout or a missing tool): `action: "revert"` with the files of this cut (`cut revert <file> ...`). It leaves every other change alone and keeps a backup. Do **not** layer a guard over the failure. Inspect what the failed check revealed; if a second attempt on the same seam also fails, stop and suggest the crowbar `grill` or `diagnose` skill.
+   - **Red** because of the cut: `action: "revert"` with the files of this cut (`cut revert <file> ...`). It leaves every other change alone and keeps a backup. Read what the check revealed and cut again, with no guard laid over the failure.
+   - **Red** for another reason (a mistyped command, a timeout, a missing tool): fix that and run the check again.
+   - **Red a second time on the same seam**: stop and suggest the crowbar `grill` or `diagnose` skill.
 
 **Done:** the rotten seam is gone at the origin and the boundary check is green.
 
@@ -35,4 +37,4 @@ Run `crowbar_sweep_audit` (or `node "<skill-dir>/../../cli/crowbar.js" sweep-aud
 
 ## 4. Weigh what came out
 
-Report `git diff --shortstat` (aiming for net lines removed), which patches/shims were pried out, which characterization/boundary tests guard the flow, any untouched external contracts, and what was `Not verified`.
+Report `git diff --shortstat` (aiming for net lines removed), which patches/shims were pried out, which boundary test guards the flow, or that a temporary check did, any untouched external contracts, and what was `Not verified`.

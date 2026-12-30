@@ -3,7 +3,7 @@
 import { chestertonFence } from "../lib/chesterton-fence.ts";
 import { finishCut, formatRevert, revertCut, snapshotCut } from "../lib/cut.ts";
 import { hotspotChurn } from "../lib/hotspot-churn.ts";
-import { auditDeferrals, clearLedger, getLedger, recordDecision } from "../lib/ledger.ts";
+import { clearLedger, getLedger, recordDecision } from "../lib/ledger.ts";
 import { formatSweep, sweepAudit } from "../lib/sweep-audit.ts";
 
 function parseFlags(argv: string[]): { positional: string[]; flags: Record<string, string | boolean> } {
@@ -78,8 +78,6 @@ if (cmd === "sweep-audit") {
     ...res.hotspots.map((h) => `  - ${h.file}: ${h.commits} commits (${h.fixCommits} fixes)`),
     `Co-change coupled pairs (${res.coChanges.length}):`,
     ...res.coChanges.map((c) => `  - ${c.fileA} <-> ${c.fileB} (${c.sharedCommits} shared, jaccard ${c.jaccard})`),
-    `Deferral markers (${res.deferrals.length}):`,
-    ...res.deferrals.map((d) => `  - ${d.file}:${d.line} [trigger=${d.hasTrigger ? d.trigger : "MISSING"}] ${d.limit}`),
   ];
   emit(res, asJson, lines.join("\n"));
 } else if (cmd === "cut") {
@@ -117,14 +115,11 @@ if (cmd === "sweep-audit") {
     }
     const res = recordDecision({ topic, category, decision, reason, cwd });
     emit(res, asJson, `Recorded decision "${topic}" (${res.decisions.length} total).`);
-  } else if (sub === "audit-deferrals") {
-    const res = auditDeferrals({ cwd });
-    emit(res, asJson, `Deferrals (${res.length}):\n` + res.map((d) => `- ${d.file}:${d.line} [hasTrigger=${d.hasTrigger}] ${d.raw}`).join("\n"));
   } else if (sub === "clear") {
     clearLedger({ cwd });
     emit({ cleared: true }, asJson, "Ledger cleared.");
   } else {
-    process.stderr.write("Usage: crowbar ledger <get | decide | audit-deferrals | clear>\n");
+    process.stderr.write("Usage: crowbar ledger <get | decide | clear>\n");
     process.exit(1);
   }
 } else {
@@ -134,9 +129,9 @@ if (cmd === "sweep-audit") {
       "Commands:",
       "  sweep-audit <term> [--json]                       Expand variants & split internal vs external contracts",
       "  fence [--file F --lines A-B | --symbol S] [--json] Trace Chesterton's Fence history & co-committed tests",
-      "  hotspots [path] [--commits N] [--json]            Find churn hotspots, co-change pairs & deferrals",
+      "  hotspots [path] [--commits N] [--json]            Find churn hotspots, co-change pairs",
       "  cut <snapshot | revert FILE... | done> [--json]   Undo a refactoring step, only in the files you name",
-      "  ledger <get | decide | audit-deferrals | clear>   Manage settled decisions & audit crowbar-defer tags",
+      "  ledger <get | decide | clear>   Manage settled decisions",
     ].join("\n") + "\n"
   );
 }

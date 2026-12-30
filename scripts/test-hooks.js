@@ -195,7 +195,7 @@ test("guards mode toggles mechanical hooks independently and SessionStart append
 
     const sessionWithAnchor = JSON.parse(runScript(injectScript, ["SessionStart"], { cwd: sb.repoA, home: sb.home }));
     assert.match(sessionWithAnchor.hookSpecificOutput.additionalContext, /<crowbar-anchor>/);
-    assert.match(sessionWithAnchor.hookSpecificOutput.additionalContext, /Invoice\.amount_cents/);
+    assert.match(sessionWithAnchor.hookSpecificOutput.additionalContext, /\.crowbar\/contracts\.md maps this project/);
   } finally {
     sb.cleanup();
   }

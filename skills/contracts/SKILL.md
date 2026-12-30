@@ -1,45 +1,43 @@
 ---
 name: contracts
-description: Use when starting or inheriting a project, vibe-coding across many prompts, or when the user asks to map data flows, units, invariants, and external contracts into a single living truth map.
+description: Use when the user asks to write down, or bring up to date, where a project's data is written and read, in which units, and what outside systems depend on, so that later sessions need not work it out again.
 ---
 
 # Crowbar contracts
 
-Maintain **one** living 1-page truth map at `.crowbar/contracts.md` (under ~150 lines) so neither human nor agent loses track of data units, writer-to-reader flows, or external contracts across sessions and compactions.
+Keep one map of the project's data in `.crowbar/contracts.md`. Later sessions trust it, so a wrong line misleads all of them: write what the code shows, not what its docs say.
 
-## 1. Trace reality from code
+## 1. Trace
 
-Never copy assumptions from stale docs. Read the actual schemas, entrypoints, APIs, state stores, and UI consumers (use the `crowbar-tracer` subagent or `crowbar_sweep_audit` / `crowbar_ledger` when available):
+Read the schemas, entry points, stores and screens (with the `crowbar-tracer` subagent or `crowbar_sweep_audit` when available). For the part of the project the user names, else for its main data, find:
 
-- **Entities & invariants**: source-of-truth store, primary keys, exact units (`amount_cents` integer vs float, UTC timestamps), nullability, and state transitions that must always hold.
-- **Critical flows (`Writers -> Readers`)**: for the main domain values, name where each is written, cached, serialized, and read across backend and UI.
-- **External contracts (do not rename in a sweep)**: public endpoints/headers, committed DB columns/migrations, webhook payloads, CLI flags, and env vars.
-- **Active deferrals**: intentional MVP shortcuts (`crowbar-defer: <limit> -> <upgrade trigger>`), flagging any shortcut missing an explicit upgrade trigger.
+- **Entities**: for each value, its unit, format, meaning, when it is null, and the rule that always holds.
+- **Flows**: where it is written, stored and copied, and every place that reads it.
+- **External contracts**: what something outside this repo depends on (public endpoints and headers, DB columns others read, webhook payloads, env vars, CLI flags), and who that is.
 
-**Done:** every line you plan to write is backed by current code paths.
+A line earns its place when it takes several files to work out, or when no file here says it. Skip what one look at a file tells, such as a full list of routes or env vars: it only goes stale.
 
-## 2. Write or update in place
+**Done:** every line has the file that proves it.
 
-Write `.crowbar/contracts.md` (or update the existing file **in place**, editing or deleting superseded lines rather than appending history, keeping the whole file under 150 lines):
+## 2. Write
+
+At most 150 lines. In an existing map, correct or delete the lines that no longer hold instead of adding to them.
 
 ```markdown
-# System Contracts
+# Data contracts
 
-## Entities & Invariants
-- `Order.total_cents` (`db/schema.sql`, `src/orders.ts`): integer >= 0 in minor currency units; never float.
+## Entities
+- `orders.total_cents` (`db/schema.sql`, `src/orders.ts`): integer cents, tax included, never null.
 
-## Critical Flows (Writers -> Readers)
-- Checkout total: written in `src/import.ts` & `src/checkout.ts` -> stored in `orders.total_cents` -> read by `src/invoice.ts` & `ui/OrderRow.tsx`.
+## Flows
+- Order total: written in `src/import.ts` and `src/checkout.ts` -> `orders.total_cents` -> read by `src/invoice.ts` and `ui/OrderRow.tsx`.
 
-## External Contracts (Ask Before Changing)
-- HTTP: `POST /api/webhooks/stripe` (`x-stripe-signature`), `GET /api/orders`
-- Env & CLI: `DATABASE_URL`, `WEBHOOK_SECRET`, `--port`
-- Storage: `orders.total_cents`, `users.external_id`
-
-## Active Deferrals
-- `src/rate-limit.ts:14` — in-memory counter -> move to Redis before running >1 worker instance.
+## External contracts (ask before changing)
+- `orders.external_id`: the warehouse system reads it from the database every hour.
 ```
 
-## 3. Report mismatches found while mapping
+**Done:** the file holds only lines that are true today.
 
-If tracing exposes an existing writer/reader disagreement (unit drift, missing env var in `.env.example`, or a triggerless deferral), list each with `file:line` at the end of your reply and suggest the crowbar `diagnose`, `pry`, or `grill` skill as appropriate—without silently patching code while mapping.
+## 3. Report
+
+Say what the map covers and what it leaves out. List each writer and reader that disagree, with `file:line`, and suggest the crowbar `diagnose` skill for them; change no code while mapping.
