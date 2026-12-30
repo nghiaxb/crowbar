@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "crowbar": {
+      "command": "node",
+      "args": [
+        "--no-warnings",
+        "--experimental-strip-types",
+        "${PLUGIN_ROOT}/mcp/crowbar-server.ts",
+        "--data-dir=${PLUGIN_DATA}"
+      ]
+    }
+  }
+}

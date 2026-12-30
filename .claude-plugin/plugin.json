@@ -1,11 +1,12 @@
 {
   "name": "crowbar",
   "version": "0.2.9",
-  "description": "Makes coding agents fix the root cause instead of stacking patches. Rules and skills for review, debugging and planning.",
+  "description": "Makes coding agents fix the root cause instead of stacking patches. Rules, skills, hooks, subagents and MCP tools for review, debugging and planning.",
   "author": { "name": "nghiaxb", "url": "https://github.com/nghiaxb" },
   "homepage": "https://github.com/nghiaxb/crowbar",
   "repository": "https://github.com/nghiaxb/crowbar",
   "license": "MIT",
-  "keywords": ["guidelines", "best-practices", "coding", "workflow"],
-  "hooks": "./hooks/claude-hooks.json"
+  "keywords": ["guidelines", "best-practices", "coding", "workflow", "mcp"],
+  "hooks": "./hooks/claude-hooks.json",
+  "mcpServers": "./.mcp.json"
 }

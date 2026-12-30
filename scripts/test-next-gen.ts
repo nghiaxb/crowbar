@@ -555,3 +555,165 @@ test("Task 4: Patch-Spiral Circuit Breaker trips at 3 edits + 2 test failures, r
     fx.cleanup();
   }
 });
+
+test("Task 5: MCP stdio server handles split/coalesced UTF-8 Content-Length frames, newline JSON-RPC, SEP-1865 UI resource, and empty aux_pane launch", async () => {
+  const serverPath = path.resolve("mcp", "crowbar-server.ts");
+  assert.equal(fs.existsSync(serverPath), true, "mcp/crowbar-server.ts must exist");
+
+  const fx = makeTempDir();
+  try {
+    fs.mkdirSync(path.join(fx.dir, "src"), { recursive: true });
+    fs.writeFileSync(path.join(fx.dir, "src", "pay.ts"), "export const totalAmount = 1000;\n");
+
+    const frame = (obj: unknown): Buffer => {
+      const body = Buffer.from(JSON.stringify(obj), "utf8");
+      const hdr = Buffer.from(`Content-Length: ${body.length}\r\n\r\n`, "utf8");
+      return Buffer.concat([hdr, body]);
+    };
+
+    // 1. Content-Length mode with multibyte Vietnamese UTF-8 split mid-character + two frames coalesced
+    const responses = await new Promise<Array<Record<string, unknown>>>((resolve, reject) => {
+      const child = spawn(
+        process.execPath,
+        ["--no-warnings", "--experimental-strip-types", serverPath, `--data-dir=${path.join(fx.dir, ".cb")}`],
+        { cwd: fx.dir, stdio: ["pipe", "pipe", "pipe"] }
+      );
+      let buf = Buffer.alloc(0);
+      const msgs: Array<Record<string, unknown>> = [];
+
+      const tryParse = (): void => {
+        while (true) {
+          const idx = buf.indexOf("\r\n\r\n");
+          if (idx < 0) return;
+          const hdr = buf.subarray(0, idx).toString("utf8");
+          const m = hdr.match(/Content-Length:\s*(\d+)/i);
+          if (!m) return;
+          const len = Number(m[1]);
+          const start = idx + 4;
+          if (buf.length < start + len) return;
+          const jsonStr = buf.subarray(start, start + len).toString("utf8");
+          buf = buf.subarray(start + len);
+          msgs.push(JSON.parse(jsonStr) as Record<string, unknown>);
+          if (msgs.length === 5) {
+            child.on("close", () => resolve(msgs));
+            child.stdin.end();
+            return;
+          }
+        }
+      };
+
+      child.stdout.on("data", (chunk: Buffer) => {
+        buf = Buffer.concat([buf, chunk]);
+        tryParse();
+      });
+      child.on("error", reject);
+
+      // Coalesce initialize + tools/list in one write
+      const f1 = frame({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1.0" } } });
+      const f2 = frame({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
+      child.stdin.write(Buffer.concat([f1, f2]));
+
+      // Multibyte Vietnamese payload split across two chunks mid-frame
+      const f3 = frame({
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: {
+          name: "crowbar_ui_grill",
+          arguments: {
+            title: "Kiểm tra đơn vị tiền tệ (VNĐ / xu)",
+            round: 1,
+            questions: [
+              {
+                id: "q1",
+                tag: "MEANING",
+                title: "Đơn vị lưu giá",
+                prompt: "Lưu bằng số nguyên xu hay số thực?",
+                recommended: "Số nguyên xu (integer cents)",
+                reason: "Tránh sai số dấu phẩy động khi cộng tổng đơn hàng",
+              },
+            ],
+          },
+        },
+      });
+      const cut = Math.floor(f3.length / 2);
+      child.stdin.write(f3.subarray(0, cut));
+      setTimeout(() => {
+        child.stdin.write(f3.subarray(cut));
+        // Empty `{}` aux_pane entrypoint launch + resources/read for ui://crowbar/app.html
+        const f4 = frame({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "crowbar_ui_triage", arguments: {} } });
+        const f5 = frame({ jsonrpc: "2.0", id: 5, method: "resources/read", params: { uri: "ui://crowbar/app.html" } });
+        child.stdin.write(Buffer.concat([f4, f5]));
+      }, 25);
+    });
+
+    assert.equal(responses.length, 5);
+    const toolsList = (responses[1].result as { tools: Array<{ name: string; _meta?: Record<string, unknown> }> }).tools;
+    const toolNames = toolsList.map((t) => t.name);
+    for (const expected of [
+      "crowbar_sweep_audit",
+      "crowbar_chesterton_fence",
+      "crowbar_hotspot_churn",
+      "crowbar_cut_gate",
+      "crowbar_ledger",
+      "crowbar_ui_grill",
+      "crowbar_ui_triage",
+    ]) {
+      assert.ok(toolNames.includes(expected), `Missing tool ${expected}`);
+    }
+
+    const grillResult = responses[2].result as { content: Array<{ text: string }>; structuredContent: { view: string; title: string } };
+    assert.equal(grillResult.structuredContent.view, "grill");
+    assert.equal(grillResult.structuredContent.title, "Kiểm tra đơn vị tiền tệ (VNĐ / xu)");
+    assert.match(grillResult.content[0].text, /MEANING/);
+
+    const emptyTriage = responses[3].result as { isError?: boolean; structuredContent: { view: string; findings: unknown[] } };
+    assert.notEqual(emptyTriage.isError, true);
+    assert.equal(emptyTriage.structuredContent.view, "triage");
+    assert.deepEqual(emptyTriage.structuredContent.findings, []);
+
+    const uiResource = (responses[4].result as { contents: Array<{ uri: string; mimeType: string; text: string }> }).contents[0];
+    assert.equal(uiResource.uri, "ui://crowbar/app.html");
+    assert.equal(uiResource.mimeType, "text/html;profile=mcp-app");
+    assert.ok(Buffer.byteLength(uiResource.text, "utf8") < 45 * 1024, "UI HTML must stay under 45 KB");
+    assert.match(uiResource.text, /ui\/initialize/);
+    assert.match(uiResource.text, /ui\/notifications\/initialized/);
+    assert.match(uiResource.text, /ui\/message/);
+    assert.match(uiResource.text, /com\.google\.antigravity\/toggle-aux-pane/);
+    assert.match(uiResource.text, /--color-background-primary/);
+    assert.doesNotMatch(uiResource.text, /<(?:script|link)\b[^>]+(?:src|href)=["']https?:/i);
+
+    // 2. Newline-delimited JSON-RPC mode
+    const nlOut = await new Promise<Record<string, unknown>>((resolve, reject) => {
+      const child = spawn(
+        process.execPath,
+        ["--no-warnings", "--experimental-strip-types", serverPath],
+        { cwd: fx.dir, stdio: ["pipe", "pipe", "pipe"] }
+      );
+      let text = "";
+      child.stdout.on("data", (c: Buffer) => {
+        text += c.toString("utf8");
+        const lines = text.split(/\r?\n/).filter(Boolean);
+        if (lines.length >= 2) {
+          const parsed = JSON.parse(lines[1]) as Record<string, unknown>;
+          child.on("close", () => resolve(parsed));
+          child.stdin.end();
+        }
+      });
+      child.on("error", reject);
+      child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }) + "\n");
+      child.stdin.write(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name: "crowbar_sweep_audit", arguments: { term: "totalAmount", cwd: fx.dir } },
+        }) + "\n"
+      );
+    });
+    const sweepRes = nlOut.result as { structuredContent: { totalHits: number } };
+    assert.equal(sweepRes.structuredContent.totalHits, 1);
+  } finally {
+    fx.cleanup();
+  }
+});
