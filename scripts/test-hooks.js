@@ -168,3 +168,35 @@ test("invalid mode exits non-zero", () => {
     sb.cleanup();
   }
 });
+
+test("guards mode toggles mechanical hooks independently and SessionStart appends <crowbar-anchor>", () => {
+  const sb = makeSandbox();
+  try {
+    const outOff = runScript(modeScript, ["guards", "off", "--project"], { cwd: sb.repoA, home: sb.home });
+    assert.match(outOff, /Crowbar mechanical guards: OFF/);
+    assert.match(outOff, /Crowbar always-on rules: ON/);
+
+    const statusB = runScript(modeScript, ["status"], { cwd: sb.repoB, home: sb.home });
+    assert.match(statusB, /Crowbar mechanical guards: ON/);
+
+    const envGuardsOff = runScript(modeScript, ["status"], {
+      cwd: sb.repoB,
+      home: sb.home,
+      extraEnv: { CROWBAR_GUARDS: "off" },
+    });
+    assert.match(envGuardsOff, /Crowbar mechanical guards: OFF/);
+
+    runScript(modeScript, ["guards", "reset", "--project"], { cwd: sb.repoA, home: sb.home });
+    assert.equal(fs.existsSync(path.join(sb.home, ".crowbar", "state.json")), false);
+
+    // When .crowbar/contracts.md exists in repo, SessionStart includes <crowbar-anchor>
+    fs.mkdirSync(path.join(sb.repoA, ".crowbar"), { recursive: true });
+    fs.writeFileSync(path.join(sb.repoA, ".crowbar", "contracts.md"), "- Invoice.amount_cents: integer >= 0\n", "utf8");
+
+    const sessionWithAnchor = JSON.parse(runScript(injectScript, ["SessionStart"], { cwd: sb.repoA, home: sb.home }));
+    assert.match(sessionWithAnchor.hookSpecificOutput.additionalContext, /<crowbar-anchor>/);
+    assert.match(sessionWithAnchor.hookSpecificOutput.additionalContext, /Invoice\.amount_cents/);
+  } finally {
+    sb.cleanup();
+  }
+});

@@ -1,16 +1,23 @@
-// Persistent state for Crowbar's Claude Code always-on rules hook.
-// Stored outside any repo at ~/.crowbar/state.json; precedence:
-//   CROWBAR_RULES env > project override > global mode > "on"
+// Persistent state for Crowbar's always-on rules and mechanical guards hooks.
+// Stored outside any repo at ~/.crowbar/state.json (or CROWBAR_DATA_DIR / CLAUDE_PLUGIN_DATA / PLUGIN_DATA);
+// precedence: ENV > project override > global setting > "on"
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
 const MODES = new Set(["on", "main", "off"]);
+const GUARD_MODES = new Set(["on", "off"]);
 
 function normalizeMode(value) {
   if (typeof value !== "string") return null;
   const v = value.trim().toLowerCase();
   return MODES.has(v) ? v : null;
+}
+
+function normalizeGuards(value) {
+  if (typeof value !== "string") return null;
+  const v = value.trim().toLowerCase();
+  return GUARD_MODES.has(v) ? v : null;
 }
 
 // The repo root (nearest folder holding .git), so a session opened in a subfolder
@@ -50,6 +57,9 @@ function writeState(data, homeDir = os.homedir()) {
   const globalMode = normalizeMode(data.mode);
   if (globalMode && globalMode !== "on") clean.mode = globalMode;
 
+  const globalGuards = normalizeGuards(data.guards);
+  if (globalGuards && globalGuards !== "on") clean.guards = globalGuards;
+
   if (data.projects && typeof data.projects === "object") {
     const projects = {};
     for (const [k, v] of Object.entries(data.projects)) {
@@ -57,6 +67,15 @@ function writeState(data, homeDir = os.homedir()) {
       if (m) projects[k] = m;
     }
     if (Object.keys(projects).length > 0) clean.projects = projects;
+  }
+
+  if (data.projectGuards && typeof data.projectGuards === "object") {
+    const projectGuards = {};
+    for (const [k, v] of Object.entries(data.projectGuards)) {
+      const g = normalizeGuards(v);
+      if (g) projectGuards[k] = g;
+    }
+    if (Object.keys(projectGuards).length > 0) clean.projectGuards = projectGuards;
   }
 
   if (Object.keys(clean).length === 0) {
@@ -76,8 +95,15 @@ function resolveMode({ cwd = process.cwd(), env = process.env, homeDir = os.home
   const projectMode = data.projects ? normalizeMode(data.projects[key]) : null;
   const globalMode = normalizeMode(data.mode);
 
+  const envGuardsRaw = env && env.CROWBAR_GUARDS;
+  const envGuards = normalizeGuards(envGuardsRaw);
+  const projectGuards = data.projectGuards ? normalizeGuards(data.projectGuards[key]) : null;
+  const globalGuards = normalizeGuards(data.guards);
+
   const envWarning =
     envRaw && !envMode ? `ignoring invalid CROWBAR_RULES="${envRaw}" (expected on|main|off)` : null;
+  const guardsWarning =
+    envGuardsRaw && !envGuards ? `ignoring invalid CROWBAR_GUARDS="${envGuardsRaw}" (expected on|off)` : null;
 
   let mode = "on";
   let source = "default";
@@ -92,15 +118,32 @@ function resolveMode({ cwd = process.cwd(), env = process.env, homeDir = os.home
     source = "global";
   }
 
+  let guards = "on";
+  let guardsSource = "default";
+  if (envGuards) {
+    guards = envGuards;
+    guardsSource = "env";
+  } else if (projectGuards) {
+    guards = projectGuards;
+    guardsSource = "project";
+  } else if (globalGuards) {
+    guards = globalGuards;
+    guardsSource = "global";
+  }
+
   return {
     mode,
     source,
     globalMode: globalMode || "on",
     projectMode,
+    guards,
+    guardsSource,
+    globalGuards: globalGuards || "on",
+    projectGuards,
     project: projectRoot(cwd),
     stateFile: file,
     stateExists: exists,
-    warnings: [warning, envWarning].filter(Boolean),
+    warnings: [warning, envWarning, guardsWarning].filter(Boolean),
   };
 }
 
@@ -108,7 +151,9 @@ function setMode(mode, { project = false, cwd = process.cwd(), homeDir = os.home
   const { data } = readState(homeDir);
   const next = {
     mode: data.mode,
+    guards: data.guards,
     projects: data.projects ? { ...data.projects } : {},
+    projectGuards: data.projectGuards ? { ...data.projectGuards } : {},
   };
 
   if (project) {
@@ -131,4 +176,33 @@ function setMode(mode, { project = false, cwd = process.cwd(), homeDir = os.home
   writeState(next, homeDir);
 }
 
-module.exports = { resolveMode, setMode };
+function setGuards(guards, { project = false, cwd = process.cwd(), homeDir = os.homedir() } = {}) {
+  const { data } = readState(homeDir);
+  const next = {
+    mode: data.mode,
+    guards: data.guards,
+    projects: data.projects ? { ...data.projects } : {},
+    projectGuards: data.projectGuards ? { ...data.projectGuards } : {},
+  };
+
+  if (project) {
+    const key = projectKey(cwd);
+    if (guards === "reset") {
+      delete next.projectGuards[key];
+    } else {
+      const valid = normalizeGuards(guards);
+      if (!valid) throw new Error(`Invalid guards mode "${guards}". Use: on, off, or reset.`);
+      next.projectGuards[key] = valid;
+    }
+  } else if (guards === "reset") {
+    delete next.guards;
+  } else {
+    const valid = normalizeGuards(guards);
+    if (!valid) throw new Error(`Invalid guards mode "${guards}". Use: on, off, or reset.`);
+    next.guards = valid;
+  }
+
+  writeState(next, homeDir);
+}
+
+module.exports = { resolveMode, setMode, setGuards, projectRoot, projectKey };

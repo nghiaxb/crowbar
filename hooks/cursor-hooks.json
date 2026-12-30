@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "command": "node --no-warnings --experimental-strip-types \"./hooks/run-hook.ts\" sessionStart --harness=cursor"
+      }
+    ],
+    "afterFileEdit": [
+      {
+        "command": "node --no-warnings --experimental-strip-types \"./hooks/run-hook.ts\" afterFileEdit --harness=cursor"
+      }
+    ]
+  }
+}

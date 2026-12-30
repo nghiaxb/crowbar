@@ -43,6 +43,8 @@ declare const process: {
     removeAllListeners(): void;
     pause(): void;
     resume(): void;
+    unref(): void;
+    destroy(): void;
   };
   stdout: {
     write(chunk: string | Uint8Array): boolean;
@@ -137,8 +139,12 @@ declare module "node:crypto" {
 }
 
 declare module "node:url" {
-  function fileURLToPath(url: string | URL): string;
-  function pathToFileURL(path: string): URL;
+  export function fileURLToPath(url: string | URL): string;
+  export function pathToFileURL(path: string): URL;
+}
+
+declare module "node:module" {
+  export function createRequire(filename: string | URL): (id: string) => unknown;
 }
 
 declare module "node:child_process" {
