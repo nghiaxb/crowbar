@@ -5,5 +5,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npx --yes --package=typescript tsc --noEmit
       - run: node scripts/sync-rules.js --check
       - run: node --test scripts/test-hooks.js
+      - run: node --no-warnings --experimental-strip-types --test scripts/test-next-gen.ts

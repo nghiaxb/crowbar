@@ -717,3 +717,26 @@ test("Task 5: MCP stdio server handles split/coalesced UTF-8 Content-Length fram
     fx.cleanup();
   }
 });
+
+test("Task 6: bundled subagents, contracts/pry/ship skills, and README hand-off diagram are complete and concise", () => {
+  const reviewer = fs.readFileSync(path.resolve("agents", "crowbar-reviewer.md"), "utf8");
+  assert.match(reviewer, /^---\r?\n[\s\S]*disallowedTools:.*Write.*Edit/m);
+
+  for (const agent of ["crowbar-reviewer.md", "crowbar-screen-walker.md", "crowbar-tracer.md"]) {
+    const p = path.resolve("agents", agent);
+    assert.equal(fs.existsSync(p), true, `agents/${agent} must exist`);
+  }
+
+  for (const skill of ["contracts", "pry", "ship"]) {
+    const p = path.resolve("skills", skill, "SKILL.md");
+    assert.equal(fs.existsSync(p), true, `skills/${skill}/SKILL.md must exist`);
+    const content = fs.readFileSync(p, "utf8").replace(/\r\n/g, "\n");
+    assert.ok(content.length < 4500, `skills/${skill}/SKILL.md should stay under 4500 chars (got ${content.length})`);
+  }
+
+  const readme = fs.readFileSync(path.resolve("README.md"), "utf8");
+  assert.match(readme, /\/crowbar:contracts/);
+  assert.match(readme, /\/crowbar:pry/);
+  assert.match(readme, /\/crowbar:ship/);
+  assert.match(readme, /contracts.*grill|pry.*review|review.*ship/s);
+});

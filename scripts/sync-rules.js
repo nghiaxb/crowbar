@@ -58,4 +58,49 @@ for (const name of fs.readdirSync(path.join(root, "skills"))) {
   stale++;
 }
 
+// Validate JSON syntax of all hook and MCP manifests shipped in the plugin.
+const jsonConfigs = [
+  ...manifests,
+  "hooks.json",
+  "hooks/claude-hooks.json",
+  "hooks/cursor-hooks.json",
+  ".mcp.json",
+  ".codex-plugin/mcp.json",
+  "mcp_config.json",
+];
+for (const rel of jsonConfigs) {
+  const file = path.join(root, rel);
+  if (!fs.existsSync(file)) {
+    console.error(`missing required config file: ${rel}`);
+    stale++;
+    continue;
+  }
+  try {
+    JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch (err) {
+    console.error(`invalid JSON in ${rel}: ${err.message}`);
+    stale++;
+  }
+}
+
+// Validate bundled custom subagents exist and stay concise.
+const requiredAgents = ["crowbar-reviewer.md", "crowbar-screen-walker.md", "crowbar-tracer.md"];
+for (const agentFile of requiredAgents) {
+  const full = path.join(root, "agents", agentFile);
+  if (!fs.existsSync(full)) {
+    console.error(`missing bundled subagent: agents/${agentFile}`);
+    stale++;
+    continue;
+  }
+  const text = fs.readFileSync(full, "utf8").replace(/\r\n/g, "\n");
+  if (!/^---\n[\s\S]+?\n---\n/.test(text)) {
+    console.error(`agents/${agentFile} is missing YAML frontmatter`);
+    stale++;
+  }
+  if (text.length > MAX_SKILL_CHARS) {
+    console.error(`agents/${agentFile} has ${text.length} characters, over ${MAX_SKILL_CHARS}`);
+    stale++;
+  }
+}
+
 process.exit(stale ? 1 : 0);

@@ -7,9 +7,9 @@ description: Use when the user asks to review a change, commit, branch or PR, in
 
 Review a change for bugs and for **patches**: a fix laid on top of wrong logic instead of put where it belongs. This is a report: change no code and leave the checkout as it is; read another branch or PR with `git show`, `gh pr diff` or a separate worktree.
 
-**Fresh eyes.** An author reads their own code as correct, so when you wrote the change in this session and it is over about 200 changed lines (the scope's `git diff --shortstat` plus new untracked files), hand the review to a fresh subagent; review a smaller change here yourself. Brief it with the diff command, the requirement and settled decisions quoted in full as the user gave them, the paths of any plan and mock, the path of this file (or sections 1 to 4 inline) and the user's language. Pass its report on unchanged and keep any pushback until the user asks you to act on it. With no subagent tool, review it yourself and note under Not verified that the review lacked fresh eyes.
+**Fresh eyes.** An author reads their own code as correct, so when you wrote the change in this session and it is over about 200 changed lines (the scope's `git diff --shortstat` plus new untracked files), hand the review to a fresh subagent (prefer the bundled `crowbar-reviewer` subagent when available); review a smaller change here yourself. Brief it with the diff command, the requirement and settled decisions quoted in full as the user gave them, the paths of any plan and mock, the path of this file (or sections 1 to 4 inline) and the user's language. Pass its report on unchanged and keep any pushback until the user asks you to act on it. With no subagent tool, review it yourself and note under Not verified that the review lacked fresh eyes.
 
-**Large change.** When the change has more requirements and changed screens than one pass can give a line each (typically thousands of changed lines over several screens), split section 2 into two passes, each a fresh subagent briefed as above (with no subagent tool, one after another): **code** (the eleven checks of section 2 and its Requirements list) and **screens** (its Screens list). With no screen changed, keep one pass. Each returns its claims with their lines; you run section 3 on them, merge the duplicates and write the one report.
+**Large change.** When the change has more requirements and changed screens than one pass can give a line each (typically thousands of changed lines over several screens), split section 2 into two passes, each a fresh subagent briefed as above (with no subagent tool, one after another): **code** (`crowbar-reviewer` for the eleven checks of section 2 and its Requirements list) and **screens** (`crowbar-screen-walker` for its Screens list). With no screen changed, keep one pass. Each returns its claims with their lines; you run section 3 on them, merge the duplicates and write the one report.
 
 ## 1. Map the change
 
@@ -41,7 +41,7 @@ The eleven, grouped by the crowbar rule they come from.
 
 **Sweep**: what the change leaves behind.
 
-7. **Leftover**: grep every name the change renames, replaces or removes. A remaining hit, alias, shim, dead flag or "deprecated" note is a finding.
+7. **Leftover**: grep every name the change renames, replaces or removes (use `crowbar_sweep_audit` when available to check all casing variants and external contracts). A remaining hit, alias, shim, dead flag or "deprecated" note is a finding.
 8. **Extra**: dead or speculative code the task did not need (unused export, parameter or option no caller sets, abstraction with one caller), or logic that an existing helper in the repo (name its path), the standard library or the platform already provides.
 9. **Bloat**: logic copied across hunks or files that must change together (name both sites), a function mixing unrelated jobs or passing long positional tuples, or added code that reads worse than it needs to (clever over plain, unnamed non-obvious value, stale or obvious comment).
 
@@ -109,4 +109,4 @@ Write it in the user's language, headings and labels included, for a reader who 
    - **Cleanup**: the code to delete, merge into an existing helper, or split; or none, after checking for duplication, re-implemented helpers and mixed-job functions.
    - **Not verified**: what mattered but could not be checked.
 
-With no claims, parts 2, 3 and 5 drop out and Ready is yes, unless Not verified holds a changed screen or write path.
+With no claims, parts 2, 3 and 5 drop out and Ready is yes, unless Not verified holds a changed screen or write path. When `crowbar_ui_triage` is available and there are verified claims, pass them to `crowbar_ui_triage` alongside the report so the user can triage and dispatch fixes in one click; before merging or deploying to production, suggest the crowbar `ship` skill when migrations, env config, or live endpoints changed.
