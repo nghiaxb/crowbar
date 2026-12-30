@@ -60,7 +60,7 @@ With Crowbar, the agent works like one:
 - [`/crowbar:pry`](skills/pry/SKILL.md) untangles stacked patches, shims and duplicated seams safely: checks in git history why the old code exists, pins the behaviour at the outer boundary with a test (or a temporary check in a repo that keeps no tests), pries one seam at a time (a cut that breaks the check is undone, only in its own files and with a backup, instead of patched over), and sweeps internal leftovers to zero.
 - [`/crowbar:mode`](skills/mode/SKILL.md) checks or toggles Crowbar's always-on rules in Claude Code (`status`, `on`, `main`, `off`, `reset`, globally or with `--project`). When the rules are off or limited to the main session, every `SessionStart` prints a short banner saying so.
 - **Subagents** (`agents/`), which `review` hands work to: `crowbar-reviewer` reviews with fresh eyes and no edit tools, `crowbar-screen-walker` walks the changed screens.
-- **MCP tools** (`mcp/crowbar-server.js`, also as `cli/crowbar.js`; no dependencies): `crowbar_hotspot_churn` finds the files changed and fixed most, and `crowbar_cut` undoes one refactoring step, only in the files you name and with a backup. Hosts that draw MCP Apps also get cards to answer a `grill` round (`crowbar_ui_grill`) or pick findings to fix (`crowbar_ui_triage`) with a click.
+- **MCP tools** (`mcp/crowbar-server.js`, also as `cli/crowbar.js`; no dependencies): `crowbar_hotspot_churn` finds the files changed and fixed most, and `crowbar_cut` undoes one refactoring step, only in the files you name and with a backup.
 
 The skills point to each other, as suggestions you choose to run (`contracts` stands apart: its map serves them all):
 
@@ -89,7 +89,7 @@ To check or toggle always-on rules without uninstalling the plugin (keeping `rev
 
 | Agent | Install | What you get |
 |---|---|---|
-| Antigravity CLI | `agy plugin install https://github.com/nghiaxb/crowbar` | Always-on rules, skills, subagents, MCP tools with cards, and the pointer to the data map. |
+| Antigravity CLI | `agy plugin install https://github.com/nghiaxb/crowbar` | Always-on rules, skills, subagents, MCP tools, and the pointer to the data map. |
 | Gemini CLI | `gemini extensions install https://github.com/nghiaxb/crowbar` | Always-on rules from `skills/crowbar/SKILL.md`, skills, and Crowbar MCP tools. Installs and connects on Gemini CLI 0.74.1, which skips the subagents with a warning; no session tried yet. |
 | Codex | `codex plugin marketplace add nghiaxb/crowbar`, then `codex plugin add crowbar@crowbar` | Skills and Crowbar MCP tools. For the always-on rules, copy the body of [`skills/crowbar/SKILL.md`](skills/crowbar/SKILL.md) (below the frontmatter) into `~/.codex/AGENTS.md` or your project's `AGENTS.md`. Skills and tools verified live with Codex CLI 0.180. |
 | Cursor | Copy [`.cursor/rules/crowbar.mdc`](.cursor/rules/crowbar.mdc) into `.cursor/rules/` (and optionally connect `mcp/crowbar-server.js` in `.cursor/mcp.json`) | Always-applied rules (plus MCP tools when configured). |

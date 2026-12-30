@@ -1,7 +1,7 @@
 ---
 name: crowbar-reviewer
 description: Independent read-only fresh-eyes code reviewer executing Crowbar's 11-check review workflow without author bias.
-disallowedTools: Write, Edit, MultiEdit, NotebookEdit
+disallowedTools: Write, Edit, MultiEdit, NotebookEdit, Agent, Task
 ---
 
 # Crowbar Fresh-Eyes Reviewer

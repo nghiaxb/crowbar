@@ -1,17 +1,12 @@
 // Zero-dependency Model Context Protocol (MCP) stdio server for Crowbar.
-// Supports both Content-Length byte framing and newline-delimited JSON-RPC 2.0,
-// plus SEP-1865 Interactive MCP Apps (`ui://crowbar/app.html`).
-import fs from "node:fs";
+// Supports both Content-Length byte framing and newline-delimited JSON-RPC 2.0.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { finishCut, formatRevert, revertCut, snapshotCut } from "../lib/cut.ts";
 import { hotspotChurn } from "../lib/hotspot-churn.ts";
-import { findProjectRoot } from "../lib/paths.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = path.resolve(__dirname, "..");
-const UI_URI = "ui://crowbar/app.html";
-const UI_HTML_PATH = path.join(__dirname, "ui", "crowbar-app.html");
 
 for (const arg of process.argv.slice(2)) {
   if (arg.startsWith("--data-dir=")) {
@@ -50,75 +45,6 @@ const TOOLS = [
   },
 ];
 
-// Listed only for a host that can draw them (MCP Apps): elsewhere they would repeat the Markdown answer.
-const UI_TOOLS = [
-  {
-    name: "crowbar_ui_grill",
-    description: "Show a round of `grill` decisions as cards the user accepts or overrides with a click.",
-    _meta: { ui: { resourceUri: UI_URI } },
-    inputSchema: {
-      type: "object",
-      properties: {
-        title: { type: "string" },
-        round: { type: "number" },
-        questions: {
-          type: "array",
-          items: {
-            type: "object",
-            properties: {
-              id: { type: "string" },
-              tag: { type: "string" },
-              title: { type: "string" },
-              prompt: { type: "string" },
-              recommended: { type: "string" },
-              reason: { type: "string" },
-              options: { type: "array", items: { type: "string" } },
-            },
-            required: ["id", "title", "prompt", "recommended"],
-          },
-        },
-        cwd: CWD,
-      },
-    },
-  },
-  {
-    name: "crowbar_ui_triage",
-    description: "Show verified `review` or `scan` claims as a board where the user picks what to fix.",
-    _meta: {
-      ui: { resourceUri: UI_URI },
-      "com.google.antigravity/ui": { entrypoints: [{ type: "aux_pane", title: "Crowbar Triage", hideFloatingComposer: false }] },
-    },
-    inputSchema: {
-      type: "object",
-      properties: {
-        mode: { type: "string", enum: ["review", "scan"] },
-        summary: { type: "string" },
-        readyVerdict: { type: "string" },
-        cleanup: { type: "string" },
-        findings: {
-          type: "array",
-          items: {
-            type: "object",
-            properties: {
-              id: { type: "string" },
-              severity: { type: "string" },
-              title: { type: "string" },
-              file: { type: "string" },
-              line: { type: "number" },
-              trigger: { type: "string" },
-              fix: { type: "string" },
-            },
-            required: ["id", "severity", "title"],
-          },
-        },
-        cwd: CWD,
-      },
-    },
-  },
-];
-
-let hostDrawsUi = false;
-
 function asRecord(v: unknown): Record<string, unknown> {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 }
@@ -127,7 +53,7 @@ function handleToolCall(name: string, rawArgs: unknown): Record<string, unknown>
   const args = asRecord(rawArgs);
   const cwd = typeof args.cwd === "string" && args.cwd ? args.cwd : process.cwd();
   // Codex starts the server in the plugin's own folder: without `cwd` a tool would answer about crowbar, not the project.
-  if (!args.cwd && path.resolve(cwd) === PLUGIN_ROOT && !name.startsWith("crowbar_ui_")) {
+  if (!args.cwd && path.resolve(cwd) === PLUGIN_ROOT) {
     return { isError: true, content: [{ type: "text", text: "Pass `cwd`: the absolute path of the project folder." }] };
   }
 
@@ -164,57 +90,6 @@ function handleToolCall(name: string, rawArgs: unknown): Record<string, unknown>
     return { isError: true, content: [{ type: "text", text: "action must be snapshot, revert or done." }] };
   }
 
-  if (name === "crowbar_ui_grill") {
-    const title = typeof args.title === "string" ? args.title : "Crowbar Grill";
-    const round = typeof args.round === "number" ? args.round : 1;
-    const questions = Array.isArray(args.questions) ? args.questions : [];
-    const md = questions
-      .map((raw, idx) => {
-        const q = asRecord(raw);
-        return `### ${idx + 1} · ${q.tag || "PLAN"} · ${q.title || ""}\n${q.prompt || ""}\n> 🔧 **Recommend:** ${q.recommended || ""}${q.reason ? `, because ${q.reason}` : ""}`;
-      })
-      .join("\n\n---\n\n");
-    return {
-      content: [{ type: "text", text: md || `${title} (Round ${round})` }],
-      structuredContent: {
-        view: "grill",
-        title,
-        round,
-        questions,
-        workspaceRoot: findProjectRoot(cwd),
-      },
-    };
-  }
-
-  if (name === "crowbar_ui_triage") {
-    const mode = args.mode === "scan" ? "scan" : "review";
-    const findings = Array.isArray(args.findings) ? args.findings : [];
-    const summary = typeof args.summary === "string" ? args.summary : "";
-    const readyVerdict = typeof args.readyVerdict === "string" ? args.readyVerdict : undefined;
-    const cleanup = typeof args.cleanup === "string" ? args.cleanup : undefined;
-    const md =
-      findings.length === 0
-        ? "Crowbar Triage Board opened (no active claims passed)."
-        : findings
-            .map((raw) => {
-              const f = asRecord(raw);
-              return `${f.id}. [${f.severity}] **${f.title}**${f.file ? ` (\`${f.file}${f.line ? `:${f.line}` : ""}\`)` : ""}`;
-            })
-            .join("\n");
-    return {
-      content: [{ type: "text", text: md }],
-      structuredContent: {
-        view: "triage",
-        mode,
-        summary,
-        ...(readyVerdict ? { readyVerdict } : {}),
-        ...(cleanup ? { cleanup } : {}),
-        findings,
-        workspaceRoot: findProjectRoot(cwd),
-      },
-    };
-  }
-
   return { isError: true, content: [{ type: "text", text: `Unknown tool: ${name}` }] };
 }
 
@@ -242,8 +117,6 @@ function buildRpcResponse(msg: Record<string, unknown>): Record<string, unknown>
 
   try {
     if (method === "initialize") {
-      const extensions = asRecord(asRecord(params.capabilities).extensions);
-      hostDrawsUi = "io.modelcontextprotocol/ui" in extensions || /antigravity/i.test(String(asRecord(params.clientInfo).name || ""));
       const clientProto = typeof params.protocolVersion === "string" ? params.protocolVersion : "2025-03-26";
       return {
         jsonrpc: "2.0",
@@ -252,7 +125,6 @@ function buildRpcResponse(msg: Record<string, unknown>): Record<string, unknown>
           protocolVersion: clientProto,
           capabilities: {
             tools: {},
-            resources: {},
           },
           serverInfo: {
             name: "crowbar",
@@ -267,7 +139,7 @@ function buildRpcResponse(msg: Record<string, unknown>): Record<string, unknown>
     }
 
     if (method === "tools/list") {
-      return { jsonrpc: "2.0", id, result: { tools: hostDrawsUi ? [...TOOLS, ...UI_TOOLS] : TOOLS } };
+      return { jsonrpc: "2.0", id, result: { tools: TOOLS } };
     }
 
     if (method === "tools/call") {
@@ -283,50 +155,6 @@ function buildRpcResponse(msg: Record<string, unknown>): Record<string, unknown>
           result: { isError: true, content: [{ type: "text", text: `Tool error: ${message}` }] },
         };
       }
-    }
-
-    if (method === "resources/list") {
-      return {
-        jsonrpc: "2.0",
-        id,
-        result: {
-          resources: [
-            {
-              uri: UI_URI,
-              name: "Crowbar Interactive App",
-              description: "1-click Grill Decision Deck and Review/Scan Triage Board",
-              mimeType: "text/html;profile=mcp-app",
-              _meta: { ui: { prefersBorder: false } },
-            },
-          ],
-        },
-      };
-    }
-
-    if (method === "resources/read") {
-      const uri = typeof params.uri === "string" ? params.uri : "";
-      if (uri !== UI_URI) {
-        return {
-          jsonrpc: "2.0",
-          id,
-          error: { code: -32602, message: `Unknown resource URI: ${uri}` },
-        };
-      }
-      const html = fs.readFileSync(UI_HTML_PATH, "utf8");
-      return {
-        jsonrpc: "2.0",
-        id,
-        result: {
-          contents: [
-            {
-              uri: UI_URI,
-              mimeType: "text/html;profile=mcp-app",
-              text: html,
-              _meta: { ui: { prefersBorder: false } },
-            },
-          ],
-        },
-      };
     }
 
     return {

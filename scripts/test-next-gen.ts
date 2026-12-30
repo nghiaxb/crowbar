@@ -200,14 +200,12 @@ test("cut: the CLI and the MCP tool run no command and never print what files ho
     const out = execFileSync(process.execPath, [path.resolve("mcp", "crowbar-server.js")], { env, encoding: "utf8", input: `${JSON.stringify(call)}\n${JSON.stringify(list)}\n` });
     assert.match(out, /settings\.local\.txt/);
     assert.doesNotMatch(out, /do-not-show|ZG8tbm90|base64|command to run|checkCommand/i);
-    // No host that draws MCP Apps announced itself.
-    assert.doesNotMatch(out, /crowbar_ui_/);
   } finally {
     fx.cleanup();
   }
 });
 
-test("Task 5: MCP stdio server handles split/coalesced UTF-8 Content-Length frames, newline JSON-RPC, SEP-1865 UI resource, and empty aux_pane launch", async () => {
+test("Task 5: MCP stdio server handles split/coalesced UTF-8 Content-Length frames, newline JSON-RPC, and lists its two tools", async () => {
   const serverPath = path.resolve("mcp", "crowbar-server.js");
   assert.equal(fs.existsSync(serverPath), true, "mcp/crowbar-server.js must exist");
 
@@ -245,7 +243,7 @@ test("Task 5: MCP stdio server handles split/coalesced UTF-8 Content-Length fram
           const jsonStr = buf.subarray(start, start + len).toString("utf8");
           buf = buf.subarray(start + len);
           msgs.push(JSON.parse(jsonStr) as Record<string, unknown>);
-          if (msgs.length === 5) {
+          if (msgs.length === 4) {
             child.on("close", () => resolve(msgs));
             child.stdin.end();
             return;
@@ -270,66 +268,25 @@ test("Task 5: MCP stdio server handles split/coalesced UTF-8 Content-Length fram
         id: 3,
         method: "tools/call",
         params: {
-          name: "crowbar_ui_grill",
-          arguments: {
-            title: "Kiểm tra đơn vị tiền tệ (VNĐ / xu)",
-            round: 1,
-            questions: [
-              {
-                id: "q1",
-                tag: "MEANING",
-                title: "Đơn vị lưu giá",
-                prompt: "Lưu bằng số nguyên xu hay số thực?",
-                recommended: "Số nguyên xu (integer cents)",
-                reason: "Tránh sai số dấu phẩy động khi cộng tổng đơn hàng",
-              },
-            ],
-          },
+          name: "đơn vị tiền tệ (VNĐ / xu)",
+          arguments: {},
         },
       });
       const cut = Math.floor(f3.length / 2);
       child.stdin.write(f3.subarray(0, cut));
       setTimeout(() => {
         child.stdin.write(f3.subarray(cut));
-        // Empty `{}` aux_pane entrypoint launch + resources/read for ui://crowbar/app.html
-        const f4 = frame({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "crowbar_ui_triage", arguments: {} } });
-        const f5 = frame({ jsonrpc: "2.0", id: 5, method: "resources/read", params: { uri: "ui://crowbar/app.html" } });
-        child.stdin.write(Buffer.concat([f4, f5]));
+        child.stdin.write(frame({ jsonrpc: "2.0", id: 4, method: "resources/list" }));
       }, 25);
     });
 
-    assert.equal(responses.length, 5);
-    const toolsList = (responses[1].result as { tools: Array<{ name: string; _meta?: Record<string, unknown> }> }).tools;
-    const toolNames = toolsList.map((t) => t.name);
-    for (const expected of [
-      "crowbar_hotspot_churn",
-      "crowbar_cut",
-      "crowbar_ui_grill",
-      "crowbar_ui_triage",
-    ]) {
-      assert.ok(toolNames.includes(expected), `Missing tool ${expected}`);
-    }
-
-    const grillResult = responses[2].result as { content: Array<{ text: string }>; structuredContent: { view: string; title: string } };
-    assert.equal(grillResult.structuredContent.view, "grill");
-    assert.equal(grillResult.structuredContent.title, "Kiểm tra đơn vị tiền tệ (VNĐ / xu)");
-    assert.match(grillResult.content[0].text, /MEANING/);
-
-    const emptyTriage = responses[3].result as { isError?: boolean; structuredContent: { view: string; findings: unknown[] } };
-    assert.notEqual(emptyTriage.isError, true);
-    assert.equal(emptyTriage.structuredContent.view, "triage");
-    assert.deepEqual(emptyTriage.structuredContent.findings, []);
-
-    const uiResource = (responses[4].result as { contents: Array<{ uri: string; mimeType: string; text: string }> }).contents[0];
-    assert.equal(uiResource.uri, "ui://crowbar/app.html");
-    assert.equal(uiResource.mimeType, "text/html;profile=mcp-app");
-    assert.ok(Buffer.byteLength(uiResource.text, "utf8") < 45 * 1024, "UI HTML must stay under 45 KB");
-    assert.match(uiResource.text, /ui\/initialize/);
-    assert.match(uiResource.text, /ui\/notifications\/initialized/);
-    assert.match(uiResource.text, /ui\/message/);
-    assert.match(uiResource.text, /com\.google\.antigravity\/toggle-aux-pane/);
-    assert.match(uiResource.text, /--color-background-primary/);
-    assert.doesNotMatch(uiResource.text, /<(?:script|link)\b[^>]+(?:src|href)=["']https?:/i);
+    assert.equal(responses.length, 4);
+    const toolsList = (responses[1].result as { tools: Array<{ name: string }> }).tools;
+    assert.deepEqual(toolsList.map((t) => t.name), ["crowbar_hotspot_churn", "crowbar_cut"]);
+    const unknown = responses[2].result as { isError?: boolean; content: Array<{ text: string }> };
+    assert.equal(unknown.isError, true);
+    assert.equal(unknown.content[0].text, "Unknown tool: đơn vị tiền tệ (VNĐ / xu)");
+    assert.equal((responses[3].error as { code: number }).code, -32601);
 
     // 2. Newline-delimited JSON-RPC mode
     const nlOut = await new Promise<Record<string, unknown>>((resolve, reject) => {
@@ -423,60 +380,10 @@ test("cut: a snapshot drops week-old snapshots and backups and keeps newer ones"
   }
 });
 
-test("Review Regression D: MCP server handles batch arrays, missing UI errors without hanging, and UI cwd/URI encoding", async () => {
-  const serverPath = path.resolve("mcp", "crowbar-server.js");
-  const fx = makeTempDir();
-  try {
-    const serverStartDir = path.join(fx.dir, "server-cwd");
-    const targetRepo = path.join(fx.dir, "target-repo");
-    fs.mkdirSync(serverStartDir, { recursive: true });
-    fs.mkdirSync(path.join(targetRepo, ".git"), { recursive: true });
-
-    const lines = await new Promise<string[]>((resolve, reject) => {
-      const child = spawn(
-        process.execPath,
-        [serverPath, `--data-dir=${path.join(fx.dir, ".cb")}`],
-        { cwd: serverStartDir, stdio: ["pipe", "pipe", "pipe"] }
-      );
-      let out = "";
-      child.stdout.on("data", (c: Buffer) => {
-        out += c.toString("utf8");
-        const arr = out.split(/\r?\n/).filter(Boolean);
-        if (arr.length >= 2) {
-          child.on("close", () => resolve(arr));
-          child.stdin.end();
-        }
-      });
-      child.on("error", reject);
-
-      // 1. JSON-RPC batch array does not stall drainBuffer
-      child.stdin.write(JSON.stringify([{ jsonrpc: "2.0", id: 10, method: "ping" }]) + "\n");
-      // 2. crowbar_ui_grill accepts explicit `cwd` different from serverStartDir
-      child.stdin.write(
-        JSON.stringify({
-          jsonrpc: "2.0",
-          id: 11,
-          method: "tools/call",
-          params: {
-            name: "crowbar_ui_grill",
-            arguments: { title: "T", cwd: targetRepo, questions: [{ id: "1", title: "Q", prompt: "P", recommended: "Yes" }] },
-          },
-        }) + "\n"
-      );
-    });
-
-    const batchResp = JSON.parse(lines[0]);
-    assert.ok(Array.isArray(batchResp) || batchResp.result || batchResp.error);
-
-    const grillResp = JSON.parse(lines[1]);
-    assert.equal(grillResp.result.structuredContent.workspaceRoot, targetRepo);
-
-    const uiHtml = fs.readFileSync(path.resolve("mcp", "ui", "crowbar-app.html"), "utf8");
-    assert.match(uiHtml, /ev\.source\s*!==\s*window\.parent/);
-    assert.match(uiHtml, /encodeURIComponent/);
-  } finally {
-    fx.cleanup();
-  }
+test("MCP server answers a batch array and goes on reading", () => {
+  const input = [[{ jsonrpc: "2.0", id: 10, method: "ping" }], { jsonrpc: "2.0", id: 11, method: "ping" }].map((m) => JSON.stringify(m) + "\n").join("");
+  const out = execFileSync(process.execPath, [path.resolve("mcp", "crowbar-server.js")], { input, encoding: "utf8" });
+  assert.deepEqual(out.trim().split("\n").map((l) => JSON.parse(l)), [[{ jsonrpc: "2.0", id: 10, result: {} }], { jsonrpc: "2.0", id: 11, result: {} }]);
 });
 
 test("Codex: the server starts in the plugin folder, and asks for the project instead of reading its own", () => {

@@ -47,7 +47,7 @@ List every verified claim numbered straight through (trim wording, never a claim
 
 Each claim: a title with `file:line`, its concrete case, and where the fix goes.
 
-End with `Next:` (which numbers to tackle first, or suggesting the crowbar `grill` or `pry` skill before structural refactors, or the crowbar `contracts` skill if data contracts are undocumented) and `Not verified:` for areas or tools that could not be checked. When `crowbar_ui_triage` is available, also populate it with the verified claims.
+End with `Next:` (which numbers to tackle first, or suggesting the crowbar `grill` or `pry` skill before structural refactors, or the crowbar `contracts` skill if data contracts are undocumented) and `Not verified:` for areas or tools that could not be checked. With 10 claims or more, close with an index, one line for each in the same order, so that the user can choose without scrolling back: `2. [Fix first] Payment errors are swallowed: src/billing.js:14`.
 
 ## Applying fixes
 

@@ -7,7 +7,7 @@ description: Use when the user asks to review a change, commit, branch or PR, in
 
 Review a change for bugs and for **patches**: a fix laid on top of wrong logic instead of put where it belongs. This is a report: change no code and leave the checkout as it is; read another branch or PR with `git show`, `gh pr diff` or a separate worktree.
 
-**Fresh eyes.** An author reads their own code as correct, so when you wrote the change in this session and it is over about 200 changed lines (the scope's `git diff --shortstat` plus new untracked files), hand the review to a fresh subagent (prefer the bundled `crowbar-reviewer` subagent when available); review a smaller change here yourself. Brief it with the diff command, the requirement and settled decisions quoted in full as the user gave them, the paths of any plan and mock, the path of this file (or sections 1 to 4 inline) and the user's language. Pass its report on unchanged and keep any pushback until the user asks you to act on it. With no subagent tool, review it yourself and note under Not verified that the review lacked fresh eyes.
+**Fresh eyes.** An author reads their own code as correct, so when you wrote the change in this session and it is over about 200 changed lines (the scope's `git diff --shortstat` plus new untracked files), hand the review to a fresh subagent (the bundled `crowbar-reviewer` when available); review a smaller change here yourself. Brief it with the diff command, the requirement and settled decisions quoted in full as the user gave them, the paths of any plan and mock, the path of this file (or sections 1 to 4 inline) and the user's language, and tell it to do the work itself, with no subagent of its own. Pass its report on unchanged and keep any pushback until the user asks you to act on it. With no subagent tool, review it yourself and note under Not verified that the review lacked fresh eyes.
 
 **Large change.** When the change has more requirements and changed screens than one pass can give a line each (typically thousands of changed lines over several screens), split section 2 into two passes, each a fresh subagent briefed as above (with no subagent tool, one after another): **code** (`crowbar-reviewer` for the eleven checks of section 2 and its Requirements list) and **screens** (`crowbar-screen-walker` for its Screens list). With no screen changed, keep one pass. Each returns its claims with their lines; you run section 3 on them, merge the duplicates and write the one report.
 
@@ -72,7 +72,7 @@ A finding is a **claim** until the code backs it.
 
 ## 4. Report
 
-Write it in the user's language, headings and labels included, for a reader who has only this report: name each requirement and claim by what it says, not by a brief's (a) or 1. Its parts, in this order:
+Write it in the user's language, headings and labels included, for a reader who has only this report: name each requirement and claim by what it says, not by a brief's (a) or 1. Its parts, in this order, leaving out one that has nothing in it:
 
 1. **The change**: the range you reviewed and how to ask for another (only the last commit, only uncommitted work, or a named commit, branch or PR), then two or three sentences on what it does, plus the load you assumed when it matters.
 2. **The claims**: every verified claim from section 3 (trim wording, never a claim), numbered straight through so the user can answer "fix 2 and 5", ordered by **severity**, most severe first. Score each claim by the harm it does and how far it reaches; it takes the highest level any of its effects earns. The size of the fix, and a plan having chosen the behaviour, never lower it.
@@ -101,12 +101,11 @@ Write it in the user's language, headings and labels included, for a reader who 
       - **Fix:** cap the amount in `refund()`, where every caller passes through.
       - **Test:** refund 120 on a 100 yen order → 422, balance unchanged.
    ```
-3. **Needs verification**: each claim whose trigger is uncertain: the question, the evidence so far, the step that would settle it, and the level it takes if confirmed. Leave it out when there is none.
+3. **Needs verification**: each claim whose trigger is uncertain: the question, the evidence so far, the step that would settle it, and the level it takes if confirmed.
 4. **Checked**: the requirements by verdict (the met ones together on one line), the screens you walked, the risky-looking spots you confirmed safe, and the checks you ran with their result.
-5. **Outside this change**: a bug, security hole or data-loss risk you saw while tracing that the change did not cause, one line each with `file:line`; leave it out when there is none.
+5. **Outside this change**: a bug, security hole or data-loss risk you saw while tracing that the change did not cause, one line each with `file:line`.
 6. The verdict, three labelled bullets:
-   - **Ready**: yes when only LOW and INFO claims are left; otherwise "after 1 to 3", the numbers of all BLOCKER, HIGH and MEDIUM claims. When a changed screen or write path sits under Not verified, name it here as still to check.
-   - **Cleanup**: the code to delete, merge into an existing helper, or split; or none, after checking for duplication, re-implemented helpers and mixed-job functions.
+   - **Ready**: yes when no claim above LOW is left and no changed screen or write path sits under Not verified. Otherwise what comes first: "after 1 to 3", the numbers of all BLOCKER, HIGH and MEDIUM claims, and each such screen or path by name, as still to check.
+   - **Cleanup**: the code to delete, merge into an existing helper, or split; or none.
    - **Not verified**: what mattered but could not be checked.
-
-With no claims, parts 2, 3 and 5 drop out and Ready is yes, unless Not verified holds a changed screen or write path. When `crowbar_ui_triage` is available and there are verified claims, pass them to `crowbar_ui_triage` alongside the report so the user can triage and dispatch fixes in one click.
+7. **Index**, when there are 10 claims or more: one line for each, in the same order, so that the user can choose without scrolling back: `2. [BLOCKER] Refund can pay out more than the order: billing/refund.py:31`.

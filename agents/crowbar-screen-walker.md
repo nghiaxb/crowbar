@@ -1,7 +1,7 @@
 ---
 name: crowbar-screen-walker
 description: Read-only UI and screen reviewer that walks changed screens beside their mock, tests empty/partial/double-submit user states, and checks cross-screen metric definitions.
-disallowedTools: Write, Edit, MultiEdit, NotebookEdit
+disallowedTools: Write, Edit, MultiEdit, NotebookEdit, Agent, Task
 ---
 
 # Crowbar Screen Walker
