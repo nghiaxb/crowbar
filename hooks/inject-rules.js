@@ -1,7 +1,9 @@
-// Injects the core rules into the main session and subagents according to Crowbar's mode.
+// Injects the core rules into the main session and subagents according to Crowbar's mode, and points the main
+// session to the project's data map.
 // Usage: node inject-rules.js <SessionStart|SubagentStart>. The event comes as an argument
 // because reading stdin can hang on Windows.
 const rules = require("./rules");
+const { mapPointer } = require("./data-map");
 const { resolveMode } = require("./state");
 
 const event = process.argv[2] || "SessionStart";
@@ -37,6 +39,7 @@ const payload = {};
 const banner = sessionBanner(info);
 if (banner) payload.systemMessage = banner;
 if (info.mode === "on" || info.mode === "main") {
-  payload.hookSpecificOutput = { hookEventName: event, additionalContext: rules() };
+  const context = [rules(), mapPointer(process.cwd())].filter(Boolean).join("\n\n");
+  payload.hookSpecificOutput = { hookEventName: event, additionalContext: context };
 }
 process.stdout.write(JSON.stringify(payload));

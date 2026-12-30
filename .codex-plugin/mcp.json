@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "crowbar": {
+      "command": "node",
+      "args": [
+        "./mcp/crowbar-server.js"
+      ],
+      "cwd": "."
+    }
+  }
+}

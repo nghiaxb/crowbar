@@ -55,15 +55,22 @@ With Crowbar, the agent works like one:
   | "review PR #12", "review branch x" | that PR or branch, without touching your checkout |
 - [`/crowbar:grill`](skills/grill/SKILL.md) interviews you about a plan before it is built, round by round, each question with a recommended answer. Beyond the plan's own decisions it asks where the change belongs, what it deletes, everything it reaches, and how it will be proven, then writes the settled plan.
 - [`/crowbar:diagnose`](skills/diagnose/SKILL.md) runs a hard bug down: a loop that reproduces it, a trace back to where it starts, a fix there with a test, and cleanup.
-- [`/crowbar:scan`](skills/scan/SKILL.md) audits a repo or module end to end (bugs, security, load, missing tests, patches, dead code, duplicated logic, unused dependencies and orphaned assets) with the repo's own linters and git history, then verifies every hit as a claim. Report only by default; when you ask it to fix selected findings, it cuts them one at a time and runs the repo's check after each cut.
+- [`/crowbar:scan`](skills/scan/SKILL.md) audits a repo or module end to end (bugs, security, load, missing tests, patches, dead code, duplicated logic, unused dependencies and orphaned assets) with the repo's own linters and Crowbar's git churn/co-change analysis, then verifies every hit as a claim. Report only by default; when you ask it to fix selected findings, it cuts them one at a time, runs the repo's check after each cut and reverts any cut that breaks it.
+- [`/crowbar:contracts`](skills/contracts/SKILL.md) keeps one map of the project's data in `.crowbar/contracts.md` (at most 150 lines, corrected in place): what each value means and in which unit, where it is written and read, and what outside systems depend on. Later sessions are pointed to it.
+- [`/crowbar:pry`](skills/pry/SKILL.md) untangles stacked patches, shims and duplicated seams safely: checks in git history why the old code exists, pins the behaviour at the outer boundary with a test (or a temporary check in a repo that keeps no tests), pries one seam at a time (a cut that breaks the check is undone, only in its own files and with a backup, instead of patched over), and sweeps internal leftovers to zero.
 - [`/crowbar:mode`](skills/mode/SKILL.md) checks or toggles Crowbar's always-on rules in Claude Code (`status`, `on`, `main`, `off`, `reset`, globally or with `--project`). When the rules are off or limited to the main session, every `SessionStart` prints a short banner saying so.
+- **Subagents** (`agents/`), which `review` hands work to: `crowbar-reviewer` reviews with fresh eyes and no edit tools, `crowbar-screen-walker` walks the changed screens.
+- **MCP tools** (`mcp/crowbar-server.js`, also as `cli/crowbar.js`; no dependencies): `crowbar_hotspot_churn` finds the files changed and fixed most, and `crowbar_cut` undoes one refactoring step, only in the files you name and with a backup.
 
-Scan, grill, review and diagnose point to each other, as suggestions you choose to run:
+- **Report page** (Claude Code): when a `review` or `scan` report ends, a hook turns it into an HTML page in your temp folder and shows its path; with 10 claims or more it also opens it. Its sidebar lists the claims: filter by level, tick the ones to answer, choose Fix, Explain or Not a bug with a note if you like, and paste the copied text ("Fix 1, 3") into the chat. A script builds the page from the report in the chat, so it costs no tokens, and the page loads nothing from the network. Set `CROWBAR_NO_OPEN=1` to never open it. In other agents, save the report to a file and run `node cli/crowbar.js report FILE.md`.
+
+The skills point to each other, as suggestions you choose to run (`contracts` stands apart: its map serves them all):
 
 ```
 scan ──structural refactor──► grill ──settled plan──► build ──► review
-                                ▲                                 │
-                                │ second fix failed               │ cause unclear
+                                ▲ │                               │
+              second fix failed │ └──patched code──► pry ──►──────┤
+                                │                                 │ cause unclear
                                 └────────── diagnose ◄────────────┘
 ```
 
@@ -76,18 +83,18 @@ scan ──structural refactor──► grill ──settled plan──► build 
 /plugin install crowbar@crowbar
 ```
 
-From a local folder, give its path instead of `nghiaxb/crowbar`. The hook needs `node` on `PATH`. If you already keep similar rules in `~/.claude/CLAUDE.md`, remove them there so the agent does not read them twice.
+From a local folder, give its path instead of `nghiaxb/crowbar`. The rules hook needs `node` on `PATH`. The MCP tools need Node 22.18 or newer and `git`; on an older Node the rest works. There is no `npm install` step. If you already keep similar rules in `~/.claude/CLAUDE.md`, remove them there so the agent does not read them twice.
 
-To check or toggle always-on rules without uninstalling the plugin (keeping `review`, `grill`, `diagnose`, and `scan` available), run `/crowbar:mode status|on|main|off|reset` (add `--project` for the current repo only), or set `CROWBAR_RULES=on|main|off` in your shell or `.claude/settings.json`. State is stored in `~/.crowbar/state.json` outside your repos.
+To check or toggle always-on rules without uninstalling the plugin (keeping `review`, `grill`, `diagnose`, `scan`, `contracts` and `pry` available), run `/crowbar:mode status|on|main|off|reset` (add `--project` for the current repo only), or set `CROWBAR_RULES=on|main|off` in your shell or `.claude/settings.json`. State is stored in `~/.crowbar/state.json` outside your repos.
 
 ### Other agents
 
 | Agent | Install | What you get |
 |---|---|---|
-| Antigravity CLI | `agy plugin install https://github.com/nghiaxb/crowbar` | Skills, plus the rules as an always-on rule. Verified with Antigravity CLI 1.5.21. |
-| Gemini CLI | `gemini extensions install https://github.com/nghiaxb/crowbar` | The rules from `skills/crowbar/SKILL.md` as always-on context. Not yet verified. |
-| Codex | `codex plugin marketplace add nghiaxb/crowbar`, then `codex plugin add crowbar@crowbar` | Skills. For the always-on rules, copy the body of [`skills/crowbar/SKILL.md`](skills/crowbar/SKILL.md) (below the frontmatter) into `~/.codex/AGENTS.md` or your project's `AGENTS.md`. Not yet verified. |
-| Cursor | Copy [`.cursor/rules/crowbar.mdc`](.cursor/rules/crowbar.mdc) into your project's `.cursor/rules/` | The rules, always applied. |
+| Antigravity CLI | `agy plugin install https://github.com/nghiaxb/crowbar` | Always-on rules, skills, subagents, MCP tools, and the pointer to the data map. |
+| Gemini CLI | `gemini extensions install https://github.com/nghiaxb/crowbar` | Always-on rules from `skills/crowbar/SKILL.md`, skills, and Crowbar MCP tools. Installs and connects on Gemini CLI 0.74.1, which skips the subagents with a warning; no session tried yet. |
+| Codex | `codex plugin marketplace add nghiaxb/crowbar`, then `codex plugin add crowbar@crowbar` | Skills and Crowbar MCP tools. For the always-on rules, copy the body of [`skills/crowbar/SKILL.md`](skills/crowbar/SKILL.md) (below the frontmatter) into `~/.codex/AGENTS.md` or your project's `AGENTS.md`. Skills and tools verified live with Codex CLI 0.180. |
+| Cursor | Copy [`.cursor/rules/crowbar.mdc`](.cursor/rules/crowbar.mdc) into `.cursor/rules/` (and optionally connect `mcp/crowbar-server.js` in `.cursor/mcp.json`) | Always-applied rules (plus MCP tools when configured). |
 | Any agent that reads `AGENTS.md` (Copilot CLI, Zed, Amp, Jules, OpenCode…) | Copy the body of [`skills/crowbar/SKILL.md`](skills/crowbar/SKILL.md) (below the frontmatter) into your project's `AGENTS.md` | The rules. |
 
 ## Evals

@@ -9,7 +9,7 @@ Interview the user about a plan until every decision is settled and the plan put
 
 ## 1. Look first
 
-Read the plan and the code, docs and data it touches until you can say how that part works today. Facts are yours to find: look them up, with a subagent for wide searches, and never ask the user what the project already answers. Decisions are the user's.
+Read the plan and the code, docs, `.crowbar/contracts.md` (if present) and data it touches until you can say how that part works today. Facts are yours to find: look them up, with a subagent for wide searches, and never ask the user what the project already answers. Decisions are the user's.
 
 **Done:** you have read the code, callers, writers, readers and data the plan touches, and can describe how that part works today.
 
@@ -17,7 +17,7 @@ When the problem or goal is missing from both the plan and the prompt, make roun
 
 ## 2. Grill in rounds
 
-Map the plan as a decision tree: each decision opens the ones that depend on it. The **frontier** is every decision whose prerequisites are settled. Each round, ask the frontier, numbered—at most 5 highest-impact decisions per round, carrying the rest to the next round. Tag each question with the crowbar question it comes from (section 3), or `Plan` for the plan's own decisions, so the user sees which side of the plan is being pried at. Give each your recommended answer and its reason, worded so "yes" accepts it. Ask only what would change what gets built. Then wait for the answers and recompute the frontier.
+Map the plan as a decision tree: each decision opens the ones that depend on it. The **frontier** is every decision whose prerequisites are settled. Each round, ask the frontier, numbered: at most 4 a round, those with the most impact first, the rest in the next. Tag each question with the crowbar question it comes from (section 3), or `Plan` for the plan's own decisions, so the user sees which side of the plan is being pried at. Give each your recommended answer and its reason, worded so "yes" accepts it. When every question of the round has named choices and the host has a tool for asking them (such as `AskUserQuestion`), ask the round through it, without repeating it as text: the recommended answer first, each choice with its reason or what it trades off. Otherwise write the round as the Markdown cards below. Ask only what would change what gets built. Then wait for the answers and recompute the frontier.
 
 ```
 ### 1 · PLACE · <short title>
@@ -54,4 +54,4 @@ Then write the **settled plan**:
 - **Proof**: the tests and checks.
 - **Open**: risks and undecided points, each with who decides.
 
-When the project keeps decision records (ADRs, `docs/decisions`), update the record on this subject in place, so only the current decision remains. Ask the user to confirm the settled plan before anything is built.
+When the project keeps decision records (ADRs, `docs/decisions`, `.crowbar/contracts.md`), update the record on this subject in place, so only the current decision remains. When the settled plan untangles heavily patched legacy code, suggest the crowbar `pry` skill to execute it behind characterization tests. Ask the user to confirm the settled plan before anything is built.

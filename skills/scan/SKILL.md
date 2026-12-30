@@ -11,7 +11,7 @@ Audit a repo or module end to end: real defects (bugs, security, load, missing t
 
 - Map the scope (the whole repo, or the folder/module the user named): entrypoints, main data flows, tests, repo rules (`AGENTS.md`, `CLAUDE.md`, `docs/`), and the **load** it runs under (README, deploy config: single-user or multi-user, background loops, threads).
 - Run read-only AST/lint/type/dead-code tools **already installed** in the repo or environment (e.g., `ruff`, `vulture`, `knip`, `tsc --noEmit`, `eslint`, `go vet`, `cargo clippy`), installing nothing.
-- Find the **hotspots**, the most-churned files (`git log --name-only --format= -n 200`, counted per file), and grep for leftover markers and debug output (`TODO`, `FIXME`, `HACK`, `console.log`, `print(`, `debugger`).
+- Find the **hotspots** and the files that change together using `crowbar_hotspot_churn` (or `node "<skill-dir>/../../cli/crowbar.js" hotspots [path]`, else `git log --name-only --format= -n 200` counted per file), and grep for leftover markers and debug output (`TODO`, `FIXME`, `HACK`, `console.log`, `print(`, `debugger`).
 
 **Large repos (over ~80 source files):** do not try to read the whole tree in one pass. Focus your deep reading on **hotspots** (the most-churned files, trust boundaries such as auth, money, parsers and APIs, and files with tool hits). When a subagent tool is available, fan out independent modules in parallel. Name every module or directory you did not read under `Not verified:` and suggest running the crowbar `scan` skill on a specific folder for a deeper pass.
 
@@ -45,13 +45,13 @@ List every verified claim numbered straight through (trim wording, never a claim
 - **Pry out**: patch over wrong logic, writer/reader mismatch, risky logic without tests, confirmed dead code or obsolete shims, drifted duplicates, mixed-job functions, re-implemented repo helpers.
 - **Clean up**: minor duplication, unused dependencies, orphaned assets, stale leftover markers, debug leftovers, small simplifications.
 
-Each claim: a title with `file:line`, its concrete case, and where the fix goes.
+Each claim opens with its number, group, title and place, as ``2. [Fix first] **Payment errors are swallowed** (`src/billing.js:14`)``, and has two bullets under it: its concrete case, and where the fix goes.
 
-End with `Next:` (which numbers to tackle first, or suggesting the crowbar `grill` skill before structural refactors) and `Not verified:` for areas or tools that could not be checked.
+End with `Next:` (which numbers to tackle first, or suggesting the crowbar `grill` or `pry` skill before structural refactors, or the crowbar `contracts` skill if data contracts are undocumented) and `Not verified:` for areas or tools that could not be checked. With 10 claims or more, close with an index, one line for each in the same order, so that the user can choose without scrolling back.
 
 ## Applying fixes
 
 When the user asks to apply selected findings (e.g. "fix 1 and 3"):
-- Cut one item at a time and run the repo's relevant test or build check after each cut.
-- If a cut breaks checks, revert it immediately and report why instead of patching around it.
+- Cut one item at a time and run the repo's relevant test or build check after each cut. With `crowbar_cut` available, take a `snapshot` before the edit.
+- If a cut breaks checks, revert its files (`crowbar_cut` with `revert`, or git), leaving every change that was there before, and report why instead of patching around it.
 - Close with the net weight removed (`git diff --shortstat`, plus deleted files, assets, or dependencies) and what was verified.

@@ -1,0 +1,11 @@
+{
+  "crowbar": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node \"./hooks/data-map.js\"",
+        "timeout": 5
+      }
+    ]
+  }
+}

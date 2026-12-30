@@ -5,5 +5,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npx --yes --package=typescript tsc --noEmit
       - run: node scripts/sync-rules.js --check
+      - run: node --test scripts/test-hooks.js
+      - run: node --test scripts/test-next-gen.ts
+  # The rules, and hooks that stay quiet, on a Node that cannot run TypeScript.
+  old-node:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "18"
       - run: node --test scripts/test-hooks.js

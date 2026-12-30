@@ -168,3 +168,32 @@ test("invalid mode exits non-zero", () => {
     sb.cleanup();
   }
 });
+
+test("a repo with a data map gets a pointer to it on every host, and none when the rules are off", () => {
+  const sb = makeSandbox();
+  try {
+    const context = () => JSON.parse(runScript(injectScript, ["SessionStart"], { cwd: sb.repoA, home: sb.home })).hookSpecificOutput.additionalContext;
+    // Antigravity and Cursor start the hook in the plugin's folder and name the project in the payload.
+    const host = (payload, env = {}) =>
+      JSON.parse(
+        execFileSync(process.execPath, [path.join(root, "hooks", "data-map.js")], {
+          cwd: root,
+          env: { ...process.env, HOME: sb.home, USERPROFILE: sb.home, ...env },
+          input: JSON.stringify(payload),
+          encoding: "utf8",
+        })
+      );
+    assert.doesNotMatch(context(), /contracts\.md maps/);
+    assert.deepEqual(host({ workspacePaths: [sb.repoA] }), {});
+
+    fs.mkdirSync(path.join(sb.repoA, ".crowbar"), { recursive: true });
+    fs.writeFileSync(path.join(sb.repoA, ".crowbar", "contracts.md"), "- Invoice.amount_cents: integer >= 0\n");
+    const pointer = /^\.crowbar\/contracts\.md maps this project's data/m;
+    assert.match(context(), pointer);
+    assert.doesNotMatch(context(), /amount_cents/);
+    assert.match(host({ workspacePaths: [sb.repoA] }).injectSteps[0].systemMessage.systemMessage, pointer);
+    assert.deepEqual(host({ cwd: sb.repoA }, { CROWBAR_RULES: "off" }), {});
+  } finally {
+    sb.cleanup();
+  }
+});
