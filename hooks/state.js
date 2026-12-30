@@ -131,9 +131,4 @@ function setMode(mode, { project = false, cwd = process.cwd(), homeDir = os.home
   writeState(next, homeDir);
 }
 
-// True from Node 22.18 and 23.6 on, where .ts files run without a flag.
-function canRunTypeScript() {
-  return Boolean(process.features.typescript);
-}
-
-module.exports = { canRunTypeScript, projectRoot, resolveMode, setMode };
+module.exports = { projectRoot, resolveMode, setMode };

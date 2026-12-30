@@ -10,9 +10,10 @@ jobs:
           node-version: "22"
       - run: npx --yes --package=typescript tsc --noEmit
       - run: node scripts/sync-rules.js --check
+      - run: node scripts/build.js --check
       - run: node --test scripts/test-hooks.js
       - run: node --test scripts/test-next-gen.ts
-  # The rules, and hooks that stay quiet, on a Node that cannot run TypeScript.
+  # Everything a user runs, on the oldest Node it supports. tsx only runs the test file, which is TypeScript.
   old-node:
     runs-on: ubuntu-latest
     steps:
@@ -21,3 +22,4 @@ jobs:
         with:
           node-version: "18"
       - run: node --test scripts/test-hooks.js
+      - run: npx --yes tsx --test scripts/test-next-gen.ts

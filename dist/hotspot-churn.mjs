@@ -1,0 +1,135 @@
+// Generated from lib/hotspot-churn.ts by scripts/build.js. Edit that file, then run the script.
+import fs from "node:fs";
+import path from "node:path";
+import { getGitPrefix, gitExec, isGitWorkTree, normalizeSlashes, shouldSkipRelPath } from "./git.mjs";
+
+const FIX_RE = /\b(fix|bug|revert|hotfix|patch)\b/i;
+
+export function hotspotChurn(opts
+
+  = {})                {
+  const baseCwd = path.resolve(opts.cwd || process.cwd());
+  const rawTarget = opts.scopePath ? path.resolve(baseCwd, opts.scopePath) : baseCwd;
+  const rawLimit = opts.limitCommits !== undefined && Number.isFinite(opts.limitCommits) ? opts.limitCommits : 200;
+  const rawTop = opts.topN !== undefined && Number.isFinite(opts.topN) ? opts.topN : 15;
+  const limitCommits = Math.max(10, Math.min(2000, rawLimit));
+  const topN = Math.max(1, Math.min(100, rawTop));
+  const scopeLabel = opts.scopePath ? normalizeSlashes(opts.scopePath) : ".";
+
+  if (!fs.existsSync(rawTarget)) {
+    return { scopePath: scopeLabel, commitsAnalyzed: 0, hotspots: [], coChanges: [] };
+  }
+  const isSingleFile = fs.statSync(rawTarget).isFile();
+  const targetDir = isSingleFile ? path.dirname(rawTarget) : rawTarget;
+  const singleFileName = isSingleFile ? path.basename(rawTarget) : null;
+
+  if (!isGitWorkTree(targetDir)) {
+    return { scopePath: scopeLabel, commitsAnalyzed: 0, hotspots: [], coChanges: [] };
+  }
+
+  let rawLog = "";
+  const prefix = getGitPrefix(targetDir);
+  try {
+    rawLog = gitExec(targetDir, [
+      "log",
+      "-n",
+      String(limitCommits),
+      // A merge lists no files, so it would only use up the limit.
+      "--no-merges",
+      "--name-only",
+      "--format=COMMIT:%H|%s",
+      "--",
+      singleFileName || ".",
+    ]);
+  } catch {
+    return { scopePath: scopeLabel, commitsAnalyzed: 0, hotspots: [], coChanges: [] };
+  }
+
+  const fileCommitSets = new Map                     ();
+  const fileFixCounts = new Map                ();
+  let currentSha = "";
+  let currentIsFix = false;
+  let commitsAnalyzed = 0;
+  const seenInCurrentCommit = new Set        ();
+  const present = new Map                 ();
+  const isPresent = (rel        )          => {
+    let known = present.get(rel);
+    if (known === undefined) present.set(rel, (known = fs.existsSync(path.join(targetDir, rel))));
+    return known;
+  };
+
+  for (const rawLine of rawLog.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (line.startsWith("COMMIT:")) {
+      const rest = line.slice("COMMIT:".length);
+      const sep = rest.indexOf("|");
+      currentSha = sep >= 0 ? rest.slice(0, sep) : rest;
+      const subject = sep >= 0 ? rest.slice(sep + 1) : "";
+      currentIsFix = FIX_RE.test(subject);
+      commitsAnalyzed++;
+      seenInCurrentCommit.clear();
+      continue;
+    }
+    if (!currentSha) continue;
+
+    let rel = normalizeSlashes(line);
+    if (prefix) {
+      if (!rel.startsWith(prefix)) continue;
+      rel = rel.slice(prefix.length);
+    }
+    if (!rel || shouldSkipRelPath(rel) || seenInCurrentCommit.has(rel)) continue;
+    if (!isPresent(rel)) continue;
+    seenInCurrentCommit.add(rel);
+
+    let set = fileCommitSets.get(rel);
+    if (!set) {
+      set = new Set        ();
+      fileCommitSets.set(rel, set);
+    }
+    set.add(currentSha);
+    if (currentIsFix) {
+      fileFixCounts.set(rel, (fileFixCounts.get(rel) || 0) + 1);
+    }
+  }
+
+  const hotspots                 = [...fileCommitSets.entries()]
+    .map(([file, set]) => ({
+      file,
+      commits: set.size,
+      fixCommits: fileFixCounts.get(file) || 0,
+    }))
+    .filter((h) => h.commits >= (isSingleFile ? 1 : 2))
+    .sort((a, b) => b.commits - a.commits || b.fixCommits - a.fixCommits || a.file.localeCompare(b.file))
+    .slice(0, topN);
+
+  const frequentFiles = [...fileCommitSets.entries()]
+    .filter(([, set]) => set.size >= 3)
+    .sort((a, b) => a[0].localeCompare(b[0]));
+
+  const coChanges                 = [];
+  for (let i = 0; i < frequentFiles.length; i++) {
+    const [fileA, setA] = frequentFiles[i];
+    for (let j = i + 1; j < frequentFiles.length; j++) {
+      const [fileB, setB] = frequentFiles[j];
+      let shared = 0;
+      for (const sha of setA) {
+        if (setB.has(sha)) shared++;
+      }
+      if (shared < 3) continue;
+      const union = setA.size + setB.size - shared;
+      const jaccard = Number((shared / union).toFixed(2));
+      if (jaccard >= 0.5) {
+        coChanges.push({ fileA, fileB, sharedCommits: shared, jaccard });
+      }
+    }
+  }
+  coChanges.sort((a, b) => b.sharedCommits - a.sharedCommits || b.jaccard - a.jaccard);
+
+  return {
+    scopePath: scopeLabel,
+    commitsAnalyzed,
+    hotspots,
+    coChanges: coChanges.slice(0, topN),
+  };
+}
