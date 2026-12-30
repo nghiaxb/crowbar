@@ -4,6 +4,8 @@ import { finishCut, formatRevert, revertCut, snapshotCut } from "../lib/cut.ts";
 import { hotspotChurn } from "../lib/hotspot-churn.ts";
 import { openPage, writeReportPage } from "../lib/report-page.ts";
 
+const SWITCHES = new Set(["json", "no-open"]);
+
 function parseFlags(argv: string[]): { positional: string[]; flags: Record<string, string | boolean> } {
   const positional: string[] = [];
   const flags: Record<string, string | boolean> = {};
@@ -13,7 +15,7 @@ function parseFlags(argv: string[]): { positional: string[]; flags: Record<strin
       const eq = a.indexOf("=");
       if (eq > 0) {
         flags[a.slice(2, eq)] = a.slice(eq + 1);
-      } else if (i + 1 < argv.length && !argv[i + 1].startsWith("--")) {
+      } else if (!SWITCHES.has(a.slice(2)) && i + 1 < argv.length && !argv[i + 1].startsWith("--")) {
         flags[a.slice(2)] = argv[++i];
       } else {
         flags[a.slice(2)] = true;

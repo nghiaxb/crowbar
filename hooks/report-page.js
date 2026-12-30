@@ -24,10 +24,25 @@ async function main(input) {
   // `claude -p` has nobody in front of the screen.
   const scripted = /^sdk/.test(process.env.CLAUDE_CODE_ENTRYPOINT || "");
   if (page.claims.length >= OPEN_FROM && !scripted) openPage(page.htmlPath);
-  process.stdout.write(JSON.stringify({ systemMessage: `Report page, to filter the claims and tick the ones to fix: ${page.htmlPath}` }));
+  const systemMessage = `Report page, to filter the claims and tick the ones to fix: ${page.htmlPath}`;
+  await new Promise((resolve) => process.stdout.write(JSON.stringify({ systemMessage }), resolve));
 }
 
+// On Windows a host may never close the pipe, so the event is read as soon as it is whole.
 let input = "";
+let started = false;
+const exit = () => process.exit(0);
 process.stdin.setEncoding("utf8");
-process.stdin.on("data", (chunk) => (input += chunk));
-process.stdin.on("end", () => main(input).catch(() => {}));
+process.stdin.on("data", (chunk) => {
+  input += chunk;
+  try {
+    JSON.parse(input);
+  } catch {
+    return;
+  }
+  if (started) return;
+  started = true;
+  main(input).then(exit, exit);
+});
+process.stdin.on("end", () => started || exit());
+setTimeout(() => started || exit(), 2000);

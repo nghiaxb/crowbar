@@ -3,7 +3,7 @@
     "SessionStart": [
       {
         "type": "command",
-        "command": "node \"./hooks/data-map.js\" --harness=antigravity",
+        "command": "node \"./hooks/data-map.js\"",
         "timeout": 5
       }
     ]

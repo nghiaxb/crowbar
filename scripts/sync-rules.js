@@ -63,7 +63,6 @@ const jsonConfigs = [
   ...manifests,
   "hooks.json",
   "hooks/claude-hooks.json",
-  "hooks/cursor-hooks.json",
   ".mcp.json",
   ".codex-plugin/mcp.json",
   "mcp_config.json",

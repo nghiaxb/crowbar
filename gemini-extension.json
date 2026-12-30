@@ -1,7 +1,7 @@
 {
   "name": "crowbar",
   "version": "0.2.9",
-  "description": "Makes coding agents fix the root cause instead of stacking patches. Rules, skills, hooks, subagents and MCP tools for review, debugging and planning.",
+  "description": "Makes coding agents fix the root cause instead of stacking patches. Rules, skills and MCP tools for review, debugging and planning.",
   "contextFileName": "skills/crowbar/SKILL.md",
   "mcpServers": {
     "crowbar": {

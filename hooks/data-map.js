@@ -1,6 +1,5 @@
 // Points a session to the project's data map, when it has one (the crowbar `contracts` skill writes it).
-// Claude Code gets this through inject-rules.js. Antigravity and Cursor run this file at session start:
-//   node data-map.js --harness=<antigravity|cursor>
+// Claude Code gets this through inject-rules.js. Antigravity runs this file at session start.
 const fs = require("fs");
 const path = require("path");
 const { projectRoot, resolveMode } = require("./state");
@@ -15,7 +14,7 @@ function mapPointer(cwd) {
   );
 }
 
-function reply(raw, harness) {
+function reply(raw) {
   let input = {};
   try {
     input = JSON.parse(raw) || {};
@@ -25,18 +24,29 @@ function reply(raw, harness) {
   const cwd = input.cwd || (Array.isArray(input.workspacePaths) && input.workspacePaths[0]) || process.cwd();
   const text = resolveMode({ cwd }).mode === "off" ? null : mapPointer(cwd);
   if (!text) return {};
-  return harness === "cursor" ? { additional_context: text } : { injectSteps: [{ systemMessage: { systemMessage: text } }] };
+  return { injectSteps: [{ systemMessage: { systemMessage: text } }] };
 }
 
 if (require.main === module) {
   let raw = "";
+  let done = false;
   const finish = () => {
-    process.stdout.write(JSON.stringify(reply(raw, process.argv.includes("--harness=cursor") ? "cursor" : "antigravity")) + "\n", () => process.exit(0));
+    if (done) return;
+    done = true;
+    process.stdout.write(JSON.stringify(reply(raw)) + "\n", () => process.exit(0));
   };
   process.stdin.setEncoding("utf8");
-  process.stdin.on("data", (chunk) => (raw += chunk));
+  process.stdin.on("data", (chunk) => {
+    raw += chunk;
+    try {
+      JSON.parse(raw);
+    } catch {
+      return;
+    }
+    finish();
+  });
   process.stdin.once("end", finish);
-  // On Windows a host may never close the pipe.
+  // On Windows a host may never close the pipe, or send nothing.
   setTimeout(finish, 500);
 }
 

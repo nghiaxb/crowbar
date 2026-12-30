@@ -1,5 +1,6 @@
 // Zero-dependency Model Context Protocol (MCP) stdio server for Crowbar.
 // Supports both Content-Length byte framing and newline-delimited JSON-RPC 2.0.
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { finishCut, formatRevert, revertCut, snapshotCut } from "../lib/cut.ts";
@@ -7,6 +8,7 @@ import { hotspotChurn } from "../lib/hotspot-churn.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = path.resolve(__dirname, "..");
+const VERSION: string = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, ".claude-plugin", "plugin.json"), "utf8")).version;
 
 for (const arg of process.argv.slice(2)) {
   if (arg.startsWith("--data-dir=")) {
@@ -128,7 +130,7 @@ function buildRpcResponse(msg: Record<string, unknown>): Record<string, unknown>
           },
           serverInfo: {
             name: "crowbar",
-            version: "0.2.9",
+            version: VERSION,
           },
         },
       };

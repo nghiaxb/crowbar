@@ -37,6 +37,8 @@ export function hotspotChurn(opts: {
       "log",
       "-n",
       String(limitCommits),
+      // A merge lists no files, so it would only use up the limit.
+      "--no-merges",
       "--name-only",
       "--format=COMMIT:%H|%s",
       "--",
@@ -52,6 +54,12 @@ export function hotspotChurn(opts: {
   let currentIsFix = false;
   let commitsAnalyzed = 0;
   const seenInCurrentCommit = new Set<string>();
+  const present = new Map<string, boolean>();
+  const isPresent = (rel: string): boolean => {
+    let known = present.get(rel);
+    if (known === undefined) present.set(rel, (known = fs.existsSync(path.join(targetDir, rel))));
+    return known;
+  };
 
   for (const rawLine of rawLog.split(/\r?\n/)) {
     const line = rawLine.trim();
@@ -74,7 +82,7 @@ export function hotspotChurn(opts: {
       rel = rel.slice(prefix.length);
     }
     if (!rel || shouldSkipRelPath(rel) || seenInCurrentCommit.has(rel)) continue;
-    if (!fs.existsSync(path.join(targetDir, rel))) continue;
+    if (!isPresent(rel)) continue;
     seenInCurrentCommit.add(rel);
 
     let set = fileCommitSets.get(rel);

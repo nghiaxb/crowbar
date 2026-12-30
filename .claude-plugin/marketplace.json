@@ -1,12 +1,13 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "crowbar",
+  "description": "Crowbar: rules and skills that make coding agents fix the root cause.",
   "owner": { "name": "crowbar" },
   "plugins": [
     {
       "name": "crowbar",
       "source": "./",
-      "description": "Makes coding agents fix the root cause instead of stacking patches. Rules and skills for review, debugging and planning.",
+      "description": "Makes coding agents fix the root cause instead of stacking patches. Rules, skills, hooks, subagents and MCP tools for review, debugging and planning.",
       "category": "productivity"
     }
   ]
