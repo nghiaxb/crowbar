@@ -9,7 +9,7 @@ Keep one map of the project's data in `.crowbar/contracts.md`. Later sessions tr
 
 ## 1. Trace
 
-Read the schemas, entry points, stores and screens (with the `crowbar-tracer` subagent or `crowbar_sweep_audit` when available). For the part of the project the user names, else for its main data, find:
+Read the schemas, entry points, stores and screens. For the part of the project the user names, else for its main data, find:
 
 - **Entities**: for each value, its unit, format, meaning, when it is null, and the rule that always holds.
 - **Flows**: where it is written, stored and copied, and every place that reads it.

@@ -41,7 +41,7 @@ The eleven, grouped by the crowbar rule they come from.
 
 **Sweep**: what the change leaves behind.
 
-7. **Leftover**: grep every name the change renames, replaces or removes (use `crowbar_sweep_audit` when available to check all casing variants and external contracts). A remaining hit, alias, shim, dead flag or "deprecated" note is a finding.
+7. **Leftover**: grep every name the change renames, replaces or removes. A remaining hit, alias, shim, dead flag or "deprecated" note is a finding.
 8. **Extra**: dead or speculative code the task did not need (unused export, parameter or option no caller sets, abstraction with one caller), or logic that an existing helper in the repo (name its path), the standard library or the platform already provides.
 9. **Bloat**: logic copied across hunks or files that must change together (name both sites), a function mixing unrelated jobs or passing long positional tuples, or added code that reads worse than it needs to (clever over plain, unnamed non-obvious value, stale or obvious comment).
 

@@ -20,15 +20,9 @@ declare const Buffer: {
   alloc(size: number, fill?: number | string): Buffer;
   concat(list: ReadonlyArray<Uint8Array>, totalLength?: number): Buffer;
   byteLength(string: string, encoding?: string): number;
-  isBuffer(obj: unknown): obj is Buffer;
 };
 
-interface TimerHandle {
-  unref(): TimerHandle;
-}
-
-declare function setTimeout(callback: (...args: unknown[]) => void, ms?: number): TimerHandle;
-declare function clearTimeout(handle: TimerHandle | undefined): void;
+declare function setTimeout(callback: (...args: unknown[]) => void, ms?: number): unknown;
 
 declare const process: {
   argv: string[];
@@ -38,14 +32,9 @@ declare const process: {
   cwd(): string;
   exit(code?: number): never;
   stdin: {
-    isTTY?: boolean;
     on(event: "data", listener: (chunk: Buffer) => void): void;
     on(event: "end" | "error" | "close", listener: (err?: Error) => void): void;
-    removeAllListeners(): void;
-    pause(): void;
     resume(): void;
-    unref(): void;
-    destroy(): void;
   };
   stdout: {
     write(chunk: string | Uint8Array): boolean;
@@ -63,11 +52,6 @@ declare module "node:fs" {
     size: number;
     mtimeMs: number;
   }
-  export interface Dirent {
-    name: string;
-    isFile(): boolean;
-    isDirectory(): boolean;
-  }
   function existsSync(path: string): boolean;
   function statSync(path: string): Stats;
   function lstatSync(path: string): Stats;
@@ -77,16 +61,11 @@ declare module "node:fs" {
   function readFileSync(path: string): Buffer;
   function readFileSync(path: string, encoding: "utf8"): string;
   function writeFileSync(path: string, data: string | Uint8Array, encoding?: "utf8"): void;
-  function appendFileSync(path: string, data: string | Uint8Array, encoding?: "utf8"): void;
   function mkdirSync(path: string, options?: { recursive?: boolean }): void;
   function readdirSync(path: string): string[];
-  function readdirSync(path: string, options: { withFileTypes: true }): Dirent[];
   function unlinkSync(path: string): void;
   function rmSync(path: string, options?: { recursive?: boolean; force?: boolean }): void;
   function mkdtempSync(prefix: string): string;
-  function openSync(path: string, flags: string): number;
-  function readSync(fd: number, buffer: Uint8Array, offset: number, length: number, position: number | null): number;
-  function closeSync(fd: number): void;
   const _default: {
     existsSync: typeof existsSync;
     statSync: typeof statSync;
@@ -95,15 +74,11 @@ declare module "node:fs" {
     utimesSync: typeof utimesSync;
     readFileSync: typeof readFileSync;
     writeFileSync: typeof writeFileSync;
-    appendFileSync: typeof appendFileSync;
     mkdirSync: typeof mkdirSync;
     readdirSync: typeof readdirSync;
     unlinkSync: typeof unlinkSync;
     rmSync: typeof rmSync;
     mkdtempSync: typeof mkdtempSync;
-    openSync: typeof openSync;
-    readSync: typeof readSync;
-    closeSync: typeof closeSync;
   };
   export default _default;
 }
@@ -149,11 +124,6 @@ declare module "node:crypto" {
 
 declare module "node:url" {
   export function fileURLToPath(url: string | URL): string;
-  export function pathToFileURL(path: string): URL;
-}
-
-declare module "node:module" {
-  export function createRequire(filename: string | URL): (id: string) => unknown;
 }
 
 declare module "node:child_process" {
@@ -167,12 +137,6 @@ declare module "node:child_process" {
     stdio?: unknown;
     shell?: boolean | string;
   }
-  interface SpawnResult {
-    status: number | null;
-    stdout: string;
-    stderr: string;
-    error?: Error;
-  }
   interface ChildProcess {
     stdin: { write(data: string | Uint8Array): boolean; end(): void };
     stdout: { on(event: "data", cb: (chunk: Buffer) => void): void };
@@ -182,9 +146,6 @@ declare module "node:child_process" {
   }
   export function execFileSync(file: string, args: ReadonlyArray<string>, options: ExecSyncOptions & { encoding: "utf8" }): string;
   export function execFileSync(file: string, args?: ReadonlyArray<string>, options?: ExecSyncOptions): Buffer | string;
-  export function execSync(command: string, options: ExecSyncOptions & { encoding: "utf8" }): string;
-  export function spawnSync(file: string, args: ReadonlyArray<string>, options: ExecSyncOptions & { encoding: "utf8" }): SpawnResult;
-  export function spawnSync(command: string, options: ExecSyncOptions & { encoding: "utf8"; shell: boolean }): SpawnResult;
   export function spawn(file: string, args?: ReadonlyArray<string>, options?: Record<string, unknown>): ChildProcess;
 }
 

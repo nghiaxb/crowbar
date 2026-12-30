@@ -1,20 +1,22 @@
-// Injects the core rules (plus active settled-decisions/contracts anchor) into the main session
-// and subagents according to Crowbar's mode.
-// Usage: node inject-rules.js <SessionStart|SubagentStart> [clear]. The event and its source come as
-// arguments because reading stdin can hang on Windows.
+// Injects the core rules into the main session and subagents according to Crowbar's mode, and points the main
+// session to the project's data map.
+// Usage: node inject-rules.js <SessionStart|SubagentStart>. The event comes as an argument
+// because reading stdin can hang on Windows.
 const rules = require("./rules");
+const { mapPointer } = require("./data-map");
 const { resolveMode } = require("./state");
-const { buildCompactAnchor, clearDecisions, pruneStale } = require("./anchor");
 
 const event = process.argv[2] || "SessionStart";
 const info = resolveMode();
 
+// The command that turns the rules back on depends on which setting turned them off.
 const REENABLE = {
   project: "run /crowbar:mode reset --project",
   env: "unset CROWBAR_RULES",
   global: "run /crowbar:mode on",
 };
 
+// Shown only when the rules are not fully on, or something is wrong, so a quiet start means ON.
 function sessionBanner(info) {
   const suffix = info.source === "default" ? "" : ` (${info.source})`;
   const warn = info.warnings.length ? ` [warning: ${info.warnings.join("; ")}]` : "";
@@ -33,16 +35,11 @@ if (event === "SubagentStart") {
   process.exit(0);
 }
 
-// After /clear the settled decisions belong to a finished conversation.
-if (process.argv[3] === "clear") clearDecisions();
-pruneStale();
-
 const payload = {};
 const banner = sessionBanner(info);
 if (banner) payload.systemMessage = banner;
 if (info.mode === "on" || info.mode === "main") {
-  const anchor = buildCompactAnchor();
-  const context = anchor ? `${rules()}\n\n${anchor}` : rules();
+  const context = [rules(), mapPointer(process.cwd())].filter(Boolean).join("\n\n");
   payload.hookSpecificOutput = { hookEventName: event, additionalContext: context };
 }
 process.stdout.write(JSON.stringify(payload));

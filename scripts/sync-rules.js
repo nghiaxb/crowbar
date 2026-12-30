@@ -84,7 +84,7 @@ for (const rel of jsonConfigs) {
 }
 
 // Validate bundled custom subagents exist and stay concise.
-const requiredAgents = ["crowbar-reviewer.md", "crowbar-screen-walker.md", "crowbar-tracer.md"];
+const requiredAgents = ["crowbar-reviewer.md", "crowbar-screen-walker.md"];
 for (const agentFile of requiredAgents) {
   const full = path.join(root, "agents", agentFile);
   if (!fs.existsSync(full)) {

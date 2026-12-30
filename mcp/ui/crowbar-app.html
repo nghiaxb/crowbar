@@ -429,32 +429,14 @@
         if (submitGrill && state.data && Array.isArray(state.data.questions)) {
           submitGrill.onclick = async function () {
             const qs = state.data.questions;
-            const decisions = [];
             const lines = ["Settled grill decisions:"];
             qs.forEach(function (q, i) {
               const picked = state.selections[q.id] || q.recommended || "Accepted";
               const note = (state.notes[q.id] || "").trim();
               const chosen = note ? picked + " (user's note, wins where they differ: " + note + ")" : picked;
-              // The recommendation's reason says nothing about another choice.
-              const reason = picked === q.recommended && q.reason ? q.reason : "user selected";
-              decisions.push({ topic: q.title, category: q.tag || "PLAN", decision: chosen, reason });
               lines.push((i + 1) + ". [" + (q.tag || "PLAN") + "] " + q.title + ": " + chosen);
             });
             state.toast = "";
-            try {
-              if (hostCaps && hostCaps.serverTools) {
-                await rpcRequest("tools/call", {
-                  name: "crowbar_ledger",
-                  arguments: {
-                    action: "record_batch",
-                    cwd: state.data && state.data.workspaceRoot,
-                    decisions,
-                  },
-                });
-              }
-            } catch (_e) {
-              state.toast = "Ledger save warning";
-            }
             await deliverUserReply(lines.join("\n"), "Crowbar Grill Decisions");
           };
         }

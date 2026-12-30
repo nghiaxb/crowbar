@@ -1,9 +1,8 @@
-// CLI to inspect or toggle Crowbar's always-on rules mode and mechanical guards.
+// CLI to inspect or toggle Crowbar's Claude Code always-on rules mode.
 // Usage:
 //   node hooks/mode.js [status]
 //   node hooks/mode.js <on|main|off|reset> [--project]
-//   node hooks/mode.js guards <on|off|reset> [--project]
-const { canRunTypeScript, resolveMode, setMode, setGuards } = require("./state");
+const { resolveMode, setMode } = require("./state");
 
 const DESCRIPTIONS = {
   on: "ON (main session + subagents)",
@@ -11,18 +10,10 @@ const DESCRIPTIONS = {
   off: "OFF (always-on rules disabled; skills still work)",
 };
 
-const GUARD_DESCRIPTIONS = {
-  on: "ON (Patch-Spiral Circuit Breaker + Contract/Generated-File Guard)",
-  off: "OFF (mechanical guards disabled)",
-};
-
 function formatStatus(info) {
   const lines = [
     `Crowbar always-on rules: ${DESCRIPTIONS[info.mode]}`,
     `Active source: ${info.source} (global: ${info.globalMode}, project: ${info.projectMode || "inherit"})`,
-    canRunTypeScript()
-      ? `Crowbar mechanical guards: ${GUARD_DESCRIPTIONS[info.guards]} [${info.guardsSource}]`
-      : `Crowbar mechanical guards: OFF (they need Node 22.18 or newer, this is ${process.version})`,
     `Project: ${info.project}`,
     `State file: ${info.stateFile}${info.stateExists ? "" : " (default, not created)"}`,
   ];
@@ -37,7 +28,7 @@ function main(argv = process.argv.slice(2)) {
     if (arg === "--project") {
       project = true;
     } else if (arg === "-h" || arg === "--help") {
-      console.log("Usage: node hooks/mode.js [status | on | main | off | reset | guards <on|off|reset>] [--project]");
+      console.log("Usage: node hooks/mode.js [status | on | main | off | reset] [--project]");
       process.exit(0);
     } else {
       args.push(arg);
@@ -45,37 +36,24 @@ function main(argv = process.argv.slice(2)) {
   }
 
   const cmd = (args[0] || "status").toLowerCase();
-  if (cmd === "guards") {
-    const sub = (args[1] || "").toLowerCase();
-    if (!sub || args.length > 2) {
-      console.error("Usage: node hooks/mode.js guards <on|off|reset> [--project]");
-      process.exit(1);
-    }
+  if (args.length > 1) {
+    console.error("Too many arguments. Usage: node hooks/mode.js [status | on | main | off | reset] [--project]");
+    process.exit(1);
+  }
+
+  if (cmd !== "status") {
     try {
-      setGuards(sub, { project });
+      setMode(cmd, { project });
     } catch (err) {
       console.error(err.message);
       process.exit(1);
-    }
-  } else {
-    if (args.length > 1) {
-      console.error("Too many arguments. Usage: node hooks/mode.js [status | on | main | off | reset] [--project]");
-      process.exit(1);
-    }
-    if (cmd !== "status") {
-      try {
-        setMode(cmd, { project });
-      } catch (err) {
-        console.error(err.message);
-        process.exit(1);
-      }
     }
   }
 
   const info = resolveMode();
   console.log(formatStatus(info));
   if (cmd !== "status") {
-    console.log("Note: applies to guards and new subagents immediately, and to main-session rules after /clear, /compact, or restart.");
+    console.log("Note: applies to new subagents immediately, and to the main session after /clear, /compact, or restart.");
   }
 }
 

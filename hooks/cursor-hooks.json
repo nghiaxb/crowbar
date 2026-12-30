@@ -3,12 +3,7 @@
   "hooks": {
     "sessionStart": [
       {
-        "command": "node \"./hooks/run-hook.js\" sessionStart --harness=cursor"
-      }
-    ],
-    "afterFileEdit": [
-      {
-        "command": "node \"./hooks/run-hook.js\" afterFileEdit --harness=cursor"
+        "command": "node \"./hooks/data-map.js\" --harness=cursor"
       }
     ]
   }

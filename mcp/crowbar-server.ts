@@ -4,12 +4,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { chestertonFence } from "../lib/chesterton-fence.ts";
 import { finishCut, formatRevert, revertCut, snapshotCut } from "../lib/cut.ts";
 import { hotspotChurn } from "../lib/hotspot-churn.ts";
-import { clearLedger, getLedger, recordDecision } from "../lib/ledger.ts";
 import { findProjectRoot } from "../lib/paths.ts";
-import { formatSweep, sweepAudit } from "../lib/sweep-audit.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = path.resolve(__dirname, "..");
@@ -30,26 +27,6 @@ const CWD = { type: "string", description: "The project folder, absolute." };
 // Every session pays for these texts, so each says only what the model needs to pick the tool and call it.
 const TOOLS = [
   {
-    name: "crowbar_sweep_audit",
-    description: "Find every use of a name in all its casings, split into internal hits (sweep to zero) and external contracts (ask the user first).",
-    inputSchema: { type: "object", properties: { term: { type: "string" }, cwd: CWD }, required: ["term"] },
-  },
-  {
-    name: "crowbar_chesterton_fence",
-    description: "Say why code exists before you remove it: the commits behind a line range or a symbol, and the tests that came with them.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        path: { type: "string" },
-        startLine: { type: "number" },
-        endLine: { type: "number", description: "Default: startLine + 10." },
-        symbol: { type: "string", description: "Instead of path and lines." },
-        limit: { type: "number" },
-        cwd: CWD,
-      },
-    },
-  },
-  {
     name: "crowbar_hotspot_churn",
     description: "From git history: the files changed and fixed most and the pairs that change together.",
     inputSchema: {
@@ -66,27 +43,6 @@ const TOOLS = [
       properties: {
         action: { type: "string", enum: ["snapshot", "revert", "done"] },
         files: { type: "array", items: { type: "string" }, description: "For revert: the files you changed, added or deleted in this cut." },
-        cwd: CWD,
-      },
-      required: ["action"],
-    },
-  },
-  {
-    name: "crowbar_ledger",
-    description: "Keep the user's settled decisions across context compaction, for 24 hours.",
-    _meta: { ui: { visibility: ["model", "app"] } },
-    inputSchema: {
-      type: "object",
-      properties: {
-        action: { type: "string", enum: ["get", "record_batch", "clear"] },
-        decisions: {
-          type: "array",
-          items: {
-            type: "object",
-            properties: { topic: { type: "string" }, category: { type: "string" }, decision: { type: "string" }, reason: { type: "string" } },
-            required: ["topic", "decision"],
-          },
-        },
         cwd: CWD,
       },
       required: ["action"],
@@ -175,37 +131,6 @@ function handleToolCall(name: string, rawArgs: unknown): Record<string, unknown>
     return { isError: true, content: [{ type: "text", text: "Pass `cwd`: the absolute path of the project folder." }] };
   }
 
-  if (name === "crowbar_sweep_audit") {
-    const term = typeof args.term === "string" ? args.term : "";
-    if (!term) {
-      return { isError: true, content: [{ type: "text", text: "Missing required parameter: term" }] };
-    }
-    return { content: [{ type: "text", text: formatSweep(sweepAudit({ term, cwd })) }] };
-  }
-
-  if (name === "crowbar_chesterton_fence") {
-    const res = chestertonFence({
-      path: typeof args.path === "string" ? args.path : undefined,
-      startLine: typeof args.startLine === "number" ? args.startLine : undefined,
-      endLine: typeof args.endLine === "number" ? args.endLine : undefined,
-      symbol: typeof args.symbol === "string" ? args.symbol : undefined,
-      limit: typeof args.limit === "number" ? args.limit : undefined,
-      cwd,
-    });
-    const text =
-      res.commits.length === 0
-        ? "No git history found for the requested target."
-        : res.commits
-            .map(
-              (c) =>
-                `${c.sha.slice(0, 7)} (${c.date}, ${c.author}): ${c.subject}` +
-                (c.body ? `\n  Why: ${c.body.split(/\r?\n/)[0]}` : "") +
-                (c.relatedTests.length ? `\n  Co-committed tests: ${c.relatedTests.join(", ")}` : "")
-            )
-            .join("\n\n");
-    return { content: [{ type: "text", text }] };
-  }
-
   if (name === "crowbar_hotspot_churn") {
     const res = hotspotChurn({
       scopePath: typeof args.scopePath === "string" ? args.scopePath : undefined,
@@ -237,37 +162,6 @@ function handleToolCall(name: string, rawArgs: unknown): Record<string, unknown>
       return { content: [{ type: "text", text: `Cut kept: ${res.files.length} file(s), ${res.netLines > 0 ? "+" : ""}${res.netLines} lines net.` }] };
     }
     return { isError: true, content: [{ type: "text", text: "action must be snapshot, revert or done." }] };
-  }
-
-  if (name === "crowbar_ledger") {
-    const action = typeof args.action === "string" ? args.action : "get";
-    if (action === "record_batch" && Array.isArray(args.decisions)) {
-      let state = getLedger({ cwd });
-      let recorded = 0;
-      for (const item of args.decisions) {
-        const d = asRecord(item);
-        const topic = typeof d.topic === "string" ? d.topic.trim() : "";
-        const decision = typeof d.decision === "string" ? d.decision.trim() : "";
-        if (topic && decision) {
-          recorded++;
-          state = recordDecision({ topic, category: String(d.category || "PLAN"), decision, reason: String(d.reason || ""), cwd });
-        }
-      }
-      return {
-        content: [{ type: "text", text: `Recorded ${recorded} settled decision(s).` }],
-        structuredContent: state,
-      };
-    }
-    if (action === "clear") {
-      clearLedger({ cwd });
-      return { content: [{ type: "text", text: "Cleared session decision ledger." }], structuredContent: { cleared: true } };
-    }
-    const ledger = getLedger({ cwd });
-    const text =
-      ledger.decisions.length === 0
-        ? "No settled decisions recorded yet."
-        : ledger.decisions.map((d) => `- [${d.category}] ${d.topic}: ${d.decision} (${d.reason})`).join("\n");
-    return { content: [{ type: "text", text }], structuredContent: ledger };
   }
 
   if (name === "crowbar_ui_grill") {

@@ -169,78 +169,31 @@ test("invalid mode exits non-zero", () => {
   }
 });
 
-test("guards mode toggles mechanical hooks independently and SessionStart appends <crowbar-anchor>", () => {
+test("a repo with a data map gets a pointer to it on every host, and none when the rules are off", () => {
   const sb = makeSandbox();
   try {
-    const outOff = runScript(modeScript, ["guards", "off", "--project"], { cwd: sb.repoA, home: sb.home });
-    assert.match(outOff, /Crowbar mechanical guards: OFF/);
-    assert.match(outOff, /Crowbar always-on rules: ON/);
+    const context = () => JSON.parse(runScript(injectScript, ["SessionStart"], { cwd: sb.repoA, home: sb.home })).hookSpecificOutput.additionalContext;
+    // Antigravity and Cursor start the hook in the plugin's folder and name the project in the payload.
+    const host = (harness, payload, env = {}) =>
+      JSON.parse(
+        execFileSync(process.execPath, [path.join(root, "hooks", "data-map.js"), `--harness=${harness}`], {
+          cwd: root,
+          env: { ...process.env, HOME: sb.home, USERPROFILE: sb.home, ...env },
+          input: JSON.stringify(payload),
+          encoding: "utf8",
+        })
+      );
+    assert.doesNotMatch(context(), /contracts\.md maps/);
+    assert.deepEqual(host("antigravity", { workspacePaths: [sb.repoA] }), {});
 
-    const statusB = runScript(modeScript, ["status"], { cwd: sb.repoB, home: sb.home });
-    assert.match(statusB, require("../hooks/state").canRunTypeScript() ? /Crowbar mechanical guards: ON/ : /Crowbar mechanical guards: OFF/);
-
-    const envGuardsOff = runScript(modeScript, ["status"], {
-      cwd: sb.repoB,
-      home: sb.home,
-      extraEnv: { CROWBAR_GUARDS: "off" },
-    });
-    assert.match(envGuardsOff, /Crowbar mechanical guards: OFF/);
-
-    runScript(modeScript, ["guards", "reset", "--project"], { cwd: sb.repoA, home: sb.home });
-    assert.equal(fs.existsSync(path.join(sb.home, ".crowbar", "state.json")), false);
-
-    // When .crowbar/contracts.md exists in repo, SessionStart includes <crowbar-anchor>
     fs.mkdirSync(path.join(sb.repoA, ".crowbar"), { recursive: true });
-    fs.writeFileSync(path.join(sb.repoA, ".crowbar", "contracts.md"), "- Invoice.amount_cents: integer >= 0\n", "utf8");
-
-    const sessionWithAnchor = JSON.parse(runScript(injectScript, ["SessionStart"], { cwd: sb.repoA, home: sb.home }));
-    assert.match(sessionWithAnchor.hookSpecificOutput.additionalContext, /<crowbar-anchor>/);
-    assert.match(sessionWithAnchor.hookSpecificOutput.additionalContext, /\.crowbar\/contracts\.md maps this project/);
-  } finally {
-    sb.cleanup();
-  }
-});
-
-test("/clear drops the settled decisions, a compaction keeps them, and week-old data goes", () => {
-  const sb = makeSandbox();
-  try {
-    const { getLedgerPath } = require("../hooks/anchor");
-    const env = { HOME: sb.home, USERPROFILE: sb.home };
-    const ledger = getLedgerPath({ cwd: sb.repoA, env, homeDir: sb.home });
-    fs.mkdirSync(path.dirname(ledger), { recursive: true });
-    fs.writeFileSync(ledger, JSON.stringify({ decisions: [{ topic: "money", decision: "store cents", updatedAt: new Date().toISOString() }] }));
-    const old = path.join(sb.home, ".crowbar", "cut-backups", "old");
-    fs.mkdirSync(old, { recursive: true });
-    const longAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
-    fs.utimesSync(old, longAgo, longAgo);
-
-    // The host's plugin folder is not where the CLI writes, so the hook must not read there.
-    const extraEnv = { CLAUDE_PLUGIN_DATA: path.join(sb.dir, "plugin-data") };
-    assert.match(runScript(injectScript, ["SessionStart"], { cwd: sb.repoA, home: sb.home, extraEnv }), /store cents/);
-    assert.equal(fs.existsSync(old), false);
-    assert.doesNotMatch(runScript(injectScript, ["SessionStart", "clear"], { cwd: sb.repoA, home: sb.home, extraEnv }), /store cents/);
-    assert.equal(fs.existsSync(ledger), false);
-
-    const hooks = require("../hooks/claude-hooks.json").hooks.SessionStart;
-    assert.deepEqual(hooks.map((h) => [h.matcher, / clear$/.test(h.hooks[0].command)]), [["startup|compact", false], ["clear", true]]);
-  } finally {
-    sb.cleanup();
-  }
-});
-
-test("the guard hook answers on every Node, and the status says when guards cannot run", () => {
-  const sb = makeSandbox();
-  try {
-    const { canRunTypeScript } = require("../hooks/state");
-    const out = execFileSync(process.execPath, [path.join(root, "hooks", "run-hook.js"), "PreToolUse", "--harness=claude"], {
-      cwd: sb.repoA,
-      env: { ...process.env, HOME: sb.home, USERPROFILE: sb.home },
-      input: JSON.stringify({ tool_name: "Edit", tool_input: { file_path: "a.js" } }),
-      encoding: "utf8",
-    });
-    assert.deepEqual(JSON.parse(out), {});
-    const status = runScript(modeScript, ["status"], { cwd: sb.repoA, home: sb.home });
-    assert.match(status, canRunTypeScript() ? /mechanical guards: ON/ : /mechanical guards: OFF \(they need Node 22\.18/);
+    fs.writeFileSync(path.join(sb.repoA, ".crowbar", "contracts.md"), "- Invoice.amount_cents: integer >= 0\n");
+    const pointer = /^\.crowbar\/contracts\.md maps this project's data/m;
+    assert.match(context(), pointer);
+    assert.doesNotMatch(context(), /amount_cents/);
+    assert.match(host("antigravity", { workspacePaths: [sb.repoA] }).injectSteps[0].systemMessage.systemMessage, pointer);
+    assert.match(host("cursor", { cwd: sb.repoA }).additional_context, pointer);
+    assert.deepEqual(host("cursor", { cwd: sb.repoA }, { CROWBAR_RULES: "off" }), {});
   } finally {
     sb.cleanup();
   }

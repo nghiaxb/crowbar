@@ -6,6 +6,7 @@ import type { CutDone, CutFileState, CutRevert, CutSnapshot } from "./types.ts";
 
 // A larger file is not copied, and so never reverted.
 const MAX_COPY_BYTES = 5 * 1024 * 1024;
+const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 
 interface CutOpts {
   cwd?: string;
@@ -77,9 +78,25 @@ function changedSince(root: string, dir: string, snap: CutSnapshot): string[] {
   return out.sort();
 }
 
+// Drops snapshots and backups, of any project, that nobody touched for a week.
+function pruneStale(opts: CutOpts): void {
+  for (const folder of [path.dirname(getCutDir(opts)), path.dirname(getCutBackupDir(opts))]) {
+    if (!fs.existsSync(folder)) continue;
+    for (const name of fs.readdirSync(folder)) {
+      const full = path.join(folder, name);
+      try {
+        if (Date.now() - fs.statSync(full).mtimeMs > KEEP_MS) fs.rmSync(full, { recursive: true, force: true });
+      } catch {
+        // Another session removed it first.
+      }
+    }
+  }
+}
+
 export function snapshotCut(opts: CutOpts = {}): CutSnapshot {
   const root = requireGitRoot(opts.cwd);
   const dir = getCutDir({ ...opts, cwd: root });
+  pruneStale({ ...opts, cwd: root });
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
 
@@ -185,7 +202,7 @@ export function revertCut(opts: CutOpts & { files: string[] }): CutRevert {
 export function formatRevert(res: CutRevert): string {
   return [
     `Reverted: ${res.reverted.join(", ") || "nothing"}.`,
-    ...(res.backupDir ? [`What it dropped is kept for 7 days in ${res.backupDir}`] : []),
+    ...(res.backupDir ? [`What it dropped is kept for at least 7 days in ${res.backupDir}`] : []),
     ...res.kept.map((k) => `Left as it is: ${k.file} (${k.reason})`),
     ...(res.notReverted.length ? [`Also changed since the snapshot, not named and so not touched: ${res.notReverted.slice(0, 20).join(", ")}`] : []),
   ].join("\n");

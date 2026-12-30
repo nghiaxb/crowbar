@@ -9,7 +9,7 @@ Interview the user about a plan until every decision is settled and the plan put
 
 ## 1. Look first
 
-Read the plan and the code, docs, `.crowbar/contracts.md` (if present) and data it touches until you can say how that part works today. Facts are yours to find: look them up, with the `crowbar-tracer` subagent or `crowbar_sweep_audit` / `crowbar_chesterton_fence` when available, and never ask the user what the project already answers. Decisions are the user's.
+Read the plan and the code, docs, `.crowbar/contracts.md` (if present) and data it touches until you can say how that part works today. Facts are yours to find: look them up, with a subagent for wide searches, and never ask the user what the project already answers. Decisions are the user's.
 
 **Done:** you have read the code, callers, writers, readers and data the plan touches, and can describe how that part works today.
 
@@ -54,4 +54,4 @@ Then write the **settled plan**:
 - **Proof**: the tests and checks.
 - **Open**: risks and undecided points, each with who decides.
 
-When the project keeps decision records (ADRs, `docs/decisions`, `.crowbar/contracts.md`), update the record on this subject in place (and record settled decisions in `crowbar_ledger` when available so they survive context compaction), so only the current decision remains. When the settled plan untangles heavily patched legacy code, suggest the crowbar `pry` skill to execute it behind characterization tests. Ask the user to confirm the settled plan before anything is built.
+When the project keeps decision records (ADRs, `docs/decisions`, `.crowbar/contracts.md`), update the record on this subject in place, so only the current decision remains. When the settled plan untangles heavily patched legacy code, suggest the crowbar `pry` skill to execute it behind characterization tests. Ask the user to confirm the settled plan before anything is built.

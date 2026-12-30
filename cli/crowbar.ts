@@ -1,10 +1,7 @@
 // Crowbar deterministic CLI fallback (wraps lib/* identically to mcp/crowbar-server.ts).
 // Usage: node cli/crowbar.js <subcommand> [options] [--json]
-import { chestertonFence } from "../lib/chesterton-fence.ts";
 import { finishCut, formatRevert, revertCut, snapshotCut } from "../lib/cut.ts";
 import { hotspotChurn } from "../lib/hotspot-churn.ts";
-import { clearLedger, getLedger, recordDecision } from "../lib/ledger.ts";
-import { formatSweep, sweepAudit } from "../lib/sweep-audit.ts";
 
 function parseFlags(argv: string[]): { positional: string[]; flags: Record<string, string | boolean> } {
   const positional: string[] = [];
@@ -41,35 +38,7 @@ const { positional, flags } = parseFlags(args.slice(1));
 const asJson = Boolean(flags.json);
 const cwd = typeof flags.cwd === "string" ? flags.cwd : process.cwd();
 
-if (cmd === "sweep-audit") {
-  const term = positional[0] || (typeof flags.term === "string" ? flags.term : "");
-  if (!term) {
-    process.stderr.write("Usage: crowbar sweep-audit <term> [--cwd DIR] [--json]\n");
-    process.exit(1);
-  }
-  const res = sweepAudit({ term, cwd });
-  emit(res, asJson, formatSweep(res));
-} else if (cmd === "fence") {
-  const file = typeof flags.file === "string" ? flags.file : undefined;
-  const symbol = typeof flags.symbol === "string" ? flags.symbol : positional[0];
-  let startLine: number | undefined;
-  let endLine: number | undefined;
-  if (typeof flags.lines === "string") {
-    const [s, e] = flags.lines.split("-").map(Number);
-    if (s) startLine = s;
-    if (e) endLine = e;
-  }
-  const res = chestertonFence({ path: file, startLine, endLine, symbol, cwd });
-  const lines = [
-    `Chesterton's Fence (${res.commits.length} commits):`,
-    ...res.commits.map(
-      (c) =>
-        `- ${c.sha.slice(0, 7)} (${c.date}, ${c.author}): ${c.subject}` +
-        (c.relatedTests.length ? `\n  Tests: ${c.relatedTests.join(", ")}` : "")
-    ),
-  ];
-  emit(res, asJson, lines.join("\n"));
-} else if (cmd === "hotspots") {
+if (cmd === "hotspots") {
   const scopePath = positional[0] || (typeof flags.path === "string" ? flags.path : undefined);
   const limitCommits = typeof flags.commits === "string" ? Number(flags.commits) : undefined;
   const res = hotspotChurn({ scopePath, limitCommits, cwd });
@@ -99,39 +68,13 @@ if (cmd === "sweep-audit") {
     process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
     process.exit(1);
   }
-} else if (cmd === "ledger") {
-  const sub = positional[0] || "get";
-  if (sub === "get") {
-    const res = getLedger({ cwd });
-    emit(res, asJson, `Active decisions: ${res.decisions.length}\n` + res.decisions.map((d) => `- [${d.category}] ${d.topic}: ${d.decision}`).join("\n"));
-  } else if (sub === "decide") {
-    const topic = typeof flags.topic === "string" ? flags.topic : "";
-    const decision = typeof flags.decision === "string" ? flags.decision : "";
-    const reason = typeof flags.reason === "string" ? flags.reason : "";
-    const category = typeof flags.category === "string" ? flags.category : "PLAN";
-    if (!topic || !decision) {
-      process.stderr.write("Usage: crowbar ledger decide --topic T --decision D [--reason R] [--category C]\n");
-      process.exit(1);
-    }
-    const res = recordDecision({ topic, category, decision, reason, cwd });
-    emit(res, asJson, `Recorded decision "${topic}" (${res.decisions.length} total).`);
-  } else if (sub === "clear") {
-    clearLedger({ cwd });
-    emit({ cleared: true }, asJson, "Ledger cleared.");
-  } else {
-    process.stderr.write("Usage: crowbar ledger <get | decide | clear>\n");
-    process.exit(1);
-  }
 } else {
   process.stdout.write(
     [
       "Crowbar CLI — deterministic code, git history, and verification tools",
       "Commands:",
-      "  sweep-audit <term> [--json]                       Expand variants & split internal vs external contracts",
-      "  fence [--file F --lines A-B | --symbol S] [--json] Trace Chesterton's Fence history & co-committed tests",
       "  hotspots [path] [--commits N] [--json]            Find churn hotspots, co-change pairs",
       "  cut <snapshot | revert FILE... | done> [--json]   Undo a refactoring step, only in the files you name",
-      "  ledger <get | decide | clear>   Manage settled decisions",
     ].join("\n") + "\n"
   );
 }

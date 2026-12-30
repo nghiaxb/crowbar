@@ -9,7 +9,7 @@ Pry stacked patches, wrappers, and duplicated seams out of working code safely: 
 
 ## 1. Understand the fence and pin the boundary
 
-- Before deleting an odd branch or workaround, check **why** it was written using `crowbar_chesterton_fence` (or `node "<skill-dir>/../../cli/crowbar.js" fence --file <path> --lines <a-b>` / `git log -L`). Note any bug or edge case it guarded and the tests committed with it.
+- Before deleting an odd branch or workaround, check **why** it was written with `git log -L <a>,<b>:<path>` (or `git log -S <name>`). Note any bug or edge case it guarded and the tests committed with it.
 - Check whether an **outer-boundary test** (HTTP handler, CLI run, public module entrypoint—using real data rather than internal mocks) already exercises the behaviour, including old-format data if relevant.
 - If no test goes **red** when the target path breaks, write a small **characterization test** at that outer boundary first and watch it pass on the current code. In a repo that keeps no tests, make it a temporary script instead, and delete it after the last cut. If the boundary cannot be reached by any automated check, stop and tell the user before prying.
 
@@ -31,9 +31,9 @@ Work seam by seam, never in one giant unverified rewrite:
 
 ## 3. Sweep leftovers to zero
 
-Run `crowbar_sweep_audit` (or `node "<skill-dir>/../../cli/crowbar.js" sweep-audit <name>`) on every removed helper, flag, shim, or type:
-- Delete all remaining `internal` hits and update `docsAndConfig` in sync until internal leftovers hit **zero**.
-- Leave `externalContracts` untouched and ask the user how to migrate them.
+Grep every removed helper, flag, shim or type, in each casing it goes by:
+- Delete every remaining use inside the project and update docs and config with it, until **zero** are left.
+- Leave names that something outside depends on (public API, stored data, env vars, CLI flags) untouched, and ask the user how to migrate them.
 
 ## 4. Weigh what came out
 
