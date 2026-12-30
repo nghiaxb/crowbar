@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 export interface ReportClaim {
   number: number;
@@ -24,7 +25,14 @@ const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
 const FENCE = /^\s*(`{3,}|~{3,})/;
 // "2. [HIGH] **Title** (`file:1`)", also as a heading ("### 2. [HIGH] Title") or with the bold around the number or the tag.
 const CLAIM = /^\s{0,3}(#{1,6}\s+)?(?:\*\*)?(\d{1,4})[.)]\s*(?:\*\*)?\s*(\*\*)?`?\[([^\]\n]{1,40})\]`?(\*\*)?(?!\()\s*(.*)$/;
-const COLORS: Record<string, string> = { blocker: "red", high: "orange", medium: "yellow", low: "blue", "fix first": "red", "pry out": "orange", "clean up": "blue" };
+const COLORS: Record<string, string> = { blocker: "top", high: "high", medium: "mid", low: "low", "fix first": "top", "pry out": "high", "clean up": "low" };
+/** From this many claims on, the page opens with a list of their titles to scan and jump from. */
+const LIST_FROM = 4;
+/** What the user can answer to a ticked claim, in the order of the copied message; the first is the default. */
+const ANSWERS = ["Fix", "Explain", "Not a bug"];
+/** The place at the end of a rendered title: "(<code>file:1</code>)" or ": <code>file:1</code>". */
+const PLACE = /\s*(?:\((?:[^()<]*<code>[^<]*<\/code>)+[^()<]*\)|[:–—-]\s*<code>[^<]*<\/code>)\s*$/;
+const LEVELS = new Set([...Object.keys(COLORS), "info"]);
 
 const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const indentOf = (line: string): number => line.length - line.trimStart().length;
@@ -39,6 +47,8 @@ function inline(text: string): string {
     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
     .replace(/(^|[\s(])\*([^*\s][^*]*)\*(?=[\s).,;:!?]|$)/g, "$1<em>$2</em>")
     .replace(/\[([^\]]+)\]\((https?:[^\s)]+)\)/g, '<a href="$2" rel="noreferrer">$1</a>')
+    // A link to a local file does not open from the page: its label stays.
+    .replace(/\[([^\]]+)\]\((?!https?:)[^\s)]+\)/g, "$1")
     .replace(/\0(\d+)\0/g, (_m: string, i: string) => `<code>${escapeHtml(codes[Number(i)].trim())}</code>`);
 }
 
@@ -72,15 +82,16 @@ function itemEnd(lines: string[], start: number): number {
 function claimEnd(lines: string[], start: number): number {
   let end = itemEnd(lines, start);
   if (end > start + 1) return end;
+  // After a blank line only a bold number takes them: under a plain one they may be the next section.
   const skipBlank = (i: number): number => {
     while (i < lines.length && isBlank(lines[i])) i++;
     return i;
   };
-  // After a blank line only a bold number takes them: under a plain one they may be the next section.
   let next = lines[start].trimStart().startsWith("**") ? skipBlank(end) : end;
   while (/^\s*[-*+]\s/.test(lines[next] ?? "")) {
     end = itemEnd(lines, next);
-    next = skipBlank(end);
+    // A blank line ends the claim, since the verdict may follow, unless it only closes a table or code in the bullet.
+    next = lines.slice(next, end).some(isBlank) ? skipBlank(end) : end;
   }
   return end;
 }
@@ -92,9 +103,14 @@ function dedent(lines: string[]): string[] {
 
 class Renderer {
   claims: ReportClaim[] = [];
+  private entries: string[] = [];
 
   render(lines: string[], top = false): string {
     const out: string[] = [];
+    const explained = top ? this.explainedTags(lines) : new Map<number, string>();
+    // The list of claims goes after the title and what opens the report: before its second heading or its first claim.
+    let listAt = -1;
+    let headings = 0;
     for (let i = 0; i < lines.length; ) {
       const line = lines[i];
       if (isBlank(line)) {
@@ -102,11 +118,13 @@ class Renderer {
         continue;
       }
       const claim = top ? CLAIM.exec(line) : null;
-      // The index names each claim again: only the first use of a number is the claim itself.
-      if (claim && !this.claims.some((c) => c.number === Number(claim[2]))) {
-        const end = claim[1] ? this.sectionEnd(lines, i, claim[1].trim().length) : claimEnd(lines, i);
-        out.push(this.claim(claim, lines.slice(i + 1, end)));
-        i = end;
+      const claimStop = claim ? this.endOf(lines, i, claim) : i;
+      // An index or an opening list names a claim too: the one with an explanation is the claim itself.
+      const isClaim = claim && !this.claims.some((c) => c.number === Number(claim[2])) && (claimStop > i + 1 || !explained.has(Number(claim[2])));
+      if (claim && isClaim) {
+        if (listAt < 0) listAt = out.length;
+        out.push(this.claim(claim, lines.slice(i + 1, claimStop)));
+        i = claimStop;
         continue;
       }
       const fence = FENCE.exec(line)?.[1];
@@ -119,6 +137,7 @@ class Renderer {
       }
       const heading = HEADING.exec(line);
       if (heading) {
+        if (headings++ === 1 && listAt < 0) listAt = out.length;
         out.push(`<h${heading[1].length}>${inline(heading[2])}</h${heading[1].length}>`);
         i++;
         continue;
@@ -149,7 +168,12 @@ class Renderer {
         const rest = lines.slice(i + 1, end);
         const number = parseInt(item[2], 10);
         const list = Number.isNaN(number) ? "ul" : "ol";
-        const body = this.render([item[3], ...(rest.length ? dedent(rest) : [])]);
+        let body = this.render([item[3], ...(rest.length ? dedent(rest) : [])]);
+        // A line of an index leads to its claim.
+        const named = claim ? (this.claims.find((c) => c.number === Number(claim[2]))?.tag ?? explained.get(Number(claim[2]))) : undefined;
+        if (claim && named?.toLowerCase() === claim[4].trim().toLowerCase() && !rest.length && !body.includes("<a ")) {
+          body = `<a href="#claim-${Number(claim[2])}">${body.replace(/^<p>|<\/p>$/g, "")}</a>`;
+        }
         const li = `<li${list === "ol" ? ` value="${number}"` : ""}>${body}</li></${list}>`;
         const last = out[out.length - 1];
         if (last?.startsWith(`<${list}>`)) out[out.length - 1] = last.slice(0, -`</${list}>`.length) + li;
@@ -162,7 +186,34 @@ class Renderer {
       out.push(`<p>${lines.slice(i, end).map((l) => inline(l.trim())).join("<br>")}</p>`);
       i = end;
     }
+    if (top && this.claims.length >= LIST_FROM) {
+      out.splice(listAt, 0, `<ol class="list" aria-label="Claims">${this.entries.join("")}</ol>`);
+      this.dropIndex(out);
+    }
     return out.join("\n");
+  }
+
+  /** The report's own index of every claim is for the chat: here the list above replaces it, and its heading when nothing else is under it. */
+  private dropIndex(blocks: string[]): void {
+    const at = blocks.findIndex((b) => /^<ol>(<li value="\d+"><a href="#claim-\d+">.*<\/a><\/li>)+<\/ol>$/.test(b) && new Set(b.match(/href="#claim-\d+"/g)).size === this.claims.length);
+    if (at < 0) return;
+    const alone = /^<h[2-6]>/.test(blocks[at - 1] ?? "") && /^<h[1-6]>|^$/.test(blocks[at + 1] ?? "");
+    blocks.splice(alone ? at - 1 : at, alone ? 2 : 1);
+  }
+
+  private endOf(lines: string[], i: number, claim: RegExpExecArray): number {
+    return claim[1] ? this.sectionEnd(lines, i, claim[1].trim().length) : claimEnd(lines, i);
+  }
+
+  private explainedTags(lines: string[]): Map<number, string> {
+    const tags = new Map<number, string>();
+    for (let i = 0; i < lines.length; ) {
+      const claim = CLAIM.exec(lines[i]);
+      const end = claim ? this.endOf(lines, i, claim) : i + 1;
+      if (claim && end > i + 1 && !tags.has(Number(claim[2]))) tags.set(Number(claim[2]), claim[4].trim());
+      i = end;
+    }
+    return tags;
   }
 
   private sectionEnd(lines: string[], start: number, level: number): number {
@@ -172,6 +223,7 @@ class Renderer {
       const heading = fenced ? null : HEADING.exec(lines[end]);
       if (heading && heading[1].length <= level) break;
     }
+    while (isBlank(lines[end - 1])) end--;
     return end;
   }
 
@@ -184,59 +236,146 @@ class Renderer {
     const explained = rest.some((l) => !isBlank(l));
     this.claims.push({ number, tag, title: title.replace(/\*\*|`/g, ""), explained });
     const body = explained ? this.render(dedent(rest)) : "";
-    const color = COLORS[tag.toLowerCase()] ?? "gray";
+    const color = COLORS[tag.toLowerCase()] ?? "other";
+    const key = escapeHtml(tag.toLowerCase());
+    const line = `<span class="n">${number}</span> <span class="tag">${escapeHtml(tag)}</span> <span class="title">${inline(title)}</span>`;
+    const name = inline(title).replace(/<\/?a\b[^>]*>/g, "").replace(PLACE, '<span class="place">$&</span>');
+    this.entries.push(
+      `<li class="${color}" data-tag="${key}"><input type="checkbox" aria-label="${number}">` +
+      `<a href="#claim-${number}"><span class="n">${number}</span> <span class="tag">${escapeHtml(tag)}</span> <span class="title">${name}</span></a></li>`,
+    );
     return (
-      `<article class="claim ${color}" id="claim-${number}" data-tag="${escapeHtml(tag)}">` +
-      `<label><input type="checkbox" value="${number}"><span class="n">${number}</span> <span class="tag">${escapeHtml(tag)}</span> <span class="title">${inline(title)}</span></label>` +
+      `<article class="claim ${color}" id="claim-${number}" data-tag="${key}">` +
+      `<label><input type="checkbox" value="${number}">${line}</label>` +
+      `<div class="reply" lang="en" hidden><select aria-label="Answer to claim ${number}">${ANSWERS.map((a) => `<option>${a}</option>`).join("")}</select>` +
+      `<input type="text" aria-label="Note on claim ${number}" placeholder="Note for the agent (optional)"></div>` +
       `${body}</article>`
     );
   }
 }
 
 const CSS = `
-:root{color-scheme:light dark;--bg:#fafaf9;--card:#fff;--ink:#1c1917;--soft:#57534e;--line:#e0ddd9;--code:#f1efec;--red:#b91c1c;--orange:#b45309;--yellow:#7a6200;--blue:#1d5fa8;--gray:#57534e}
-@media(prefers-color-scheme:dark){:root{--bg:#171614;--card:#211f1d;--ink:#ebe8e4;--soft:#a8a29e;--line:#3a3733;--code:#2d2a27;--red:#f98080;--orange:#f5a04a;--yellow:#e0c040;--blue:#7db8f5;--gray:#a8a29e}}
+/* The logo's colours: cream paper, charcoal overalls, and the orange of the hoodie for what is selected and for Copy. */
+:root{color-scheme:light dark;--bg:#f6f4e9;--card:#fffefa;--ink:#26292c;--soft:#5b5b55;--line:#ddd8c6;--edge:#86826f;--code:#eeeadb;--accent:#d9661a;--link:#94430c;--red:#b3261e;--fill:#b3261e;--on-fill:#fff;--mid:#765b00;--low:#2b5f94}
+@media(prefers-color-scheme:dark){:root{--bg:#1a1c1e;--card:#26292c;--ink:#f1eee3;--soft:#b3b1a8;--line:#3d4145;--edge:#8b8d8c;--code:#34383c;--accent:#e8792b;--link:#f0a468;--red:#ff8f85;--fill:#ff8f85;--on-fill:#26292c;--mid:#e5c04d;--low:#8fc0ee}}
+aside{color-scheme:dark;--bg:#1a1c1e;--card:#26292c;--ink:#f1eee3;--soft:#b3b1a8;--line:#3d4145;--edge:#8b8d8c;--code:#34383c;--accent:#e8792b;--link:#f0a468;--red:#ff8f85;--fill:#ff8f85;--on-fill:#26292c;--mid:#e5c04d;--low:#8fc0ee}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,sans-serif}
-main{max-width:60rem;margin:0 auto;padding:1.5rem 1rem 7rem;overflow-wrap:anywhere}
+main{max-width:52rem;margin:0 auto;padding:1.5rem 1rem 7rem;overflow-wrap:anywhere}
 h1{font-size:1.6rem;line-height:1.3}h2{font-size:1.25rem;margin-top:2.2rem}h3{font-size:1.05rem;margin-top:1.6rem}
 code{background:var(--code);border-radius:4px;padding:.1em .3em;font:.88em ui-monospace,Consolas,monospace}
 pre{background:var(--code);border-radius:6px;padding:.8rem;overflow-x:auto;overflow-wrap:normal}pre code{padding:0;background:none}
-a{color:var(--blue)}blockquote{margin:1rem 0;padding-left:1rem;border-left:3px solid var(--line);color:var(--soft)}
+a{color:var(--link)}blockquote{margin:1rem 0;padding-left:1rem;border-left:3px solid var(--line);color:var(--soft)}
 .table{overflow-x:auto}table{border-collapse:collapse}th,td{border:1px solid var(--line);padding:.35rem .6rem;text-align:left;vertical-align:top}
-li>p{margin:.2rem 0}ul,ol{padding-left:1.4rem}
-nav{position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;gap:.5rem;padding:.7rem 0;background:var(--bg);border-bottom:1px solid var(--line)}
-button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:.3rem .75rem;cursor:pointer}
-button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}button:disabled{opacity:.5;cursor:default}
-:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-.claim{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.8rem 1rem;margin:.8rem 0;scroll-margin-top:4rem}
+p{max-width:75ch}li>p{margin:.2rem 0}ul,ol{padding-left:1.4rem}
+.bar{position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;justify-content:space-between;gap:.5rem 1.5rem;padding:.7rem 0;background:var(--bg);border-bottom:1px solid var(--line)}
+.bar div{display:flex;flex-wrap:wrap;gap:.5rem}
+button{font:inherit;color:inherit;white-space:nowrap;background:var(--card);border:1px solid var(--edge);border-radius:6px;padding:.3rem .75rem;cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}button:disabled{opacity:.5;cursor:default}button:hover:enabled:not([aria-pressed=true]){background:var(--code)}
+#copy:enabled{background:var(--accent);border-color:var(--accent);color:#1b1d1f;font-weight:600}#copy:hover:enabled{background:#f08a3f;border-color:#f08a3f}input[type=checkbox]{accent-color:var(--accent)}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.list{list-style:none;display:grid;grid-template-columns:auto auto fit-content(7rem) minmax(0,1fr);align-content:start;column-gap:.5rem;margin:1.2rem 0;padding:.4rem;background:var(--card);border:1px solid var(--line);border-radius:8px}
+.list li,.list a{display:grid;grid-template-columns:subgrid;align-items:baseline}.list li{grid-column:1/-1;padding:0 .5rem;border-radius:4px}.list a{grid-column:2/-1;padding:.25rem 0;color:inherit;text-decoration:none}
+.list li:hover,.list li:has([aria-current]){background:var(--code)}.list li:has([aria-current]){box-shadow:inset 0 0 0 1px var(--edge)}.list input{width:1.05rem;height:1.05rem;margin:0;align-self:start;margin-top:.5rem;cursor:pointer}
+.list .title{font-weight:400;line-height:1.45}.list strong{font-weight:inherit}.list .tag{justify-self:start;white-space:normal}.list .n{text-align:right;font-variant-numeric:tabular-nums}
+.claim{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.8rem 1rem;margin:.8rem 0}.claim:target{border-color:var(--ink)}
 .claim label{display:block;cursor:pointer;line-height:1.5}.claim label input{width:1.05rem;height:1.05rem;margin:0 .5rem 0 0;vertical-align:-.15em}
-.claim ul{margin:.6rem 0 0}.claim:has(input:checked){border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
+.reply{display:flex;gap:.5rem;margin:.6rem 0 0}.reply select,.reply input{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--edge);border-radius:6px;padding:.25rem .5rem}.reply input{flex:1;min-width:0}.reply input::placeholder{color:var(--soft);opacity:1}
+.claim ul{margin:.6rem 0 0}.claim:has(input:checked){border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 .n{font-weight:700}.tag{font-size:.78rem;font-weight:700;border:1px solid;border-radius:4px;padding:.05rem .4rem;white-space:nowrap}.title{font-weight:600}
-.red .tag{color:var(--red)}.orange .tag{color:var(--orange)}.yellow .tag{color:var(--yellow)}.blue .tag{color:var(--blue)}.gray .tag{color:var(--gray)}
+.top .tag{color:var(--on-fill);background:var(--fill);border-color:var(--fill)}.high .tag{color:var(--red)}.mid .tag{color:var(--mid)}.low .tag{color:var(--low)}.other .tag{color:var(--soft)}
 footer{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line);padding:.7rem 1rem}
-footer div{max-width:58rem;margin:0 auto;display:flex;gap:.6rem;align-items:center}
-footer input{flex:1;min-width:0;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:.3rem .6rem}
+footer div{max-width:50rem;margin:0 auto;display:flex;flex-wrap:wrap;gap:.6rem;align-items:center}#status{color:var(--soft);font-variant-numeric:tabular-nums}
+footer textarea{display:block;resize:none;max-height:10.5rem;overflow-y:auto;flex:1 1 14rem;min-width:0;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--edge);border-radius:6px;padding:.3rem .6rem}footer textarea::placeholder{color:var(--soft);opacity:1}
+.split{display:grid;grid-template-columns:clamp(22rem,26vw,28rem) minmax(0,1fr)}.split main{width:100%;padding:1.5rem 2rem 4rem}.split main>:first-child{margin-top:0}
+aside{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;overflow-y:auto;background:var(--card);color:var(--ink);overflow-wrap:anywhere}
+.brand{display:flex;align-items:center;gap:.6rem;padding:.8rem 1rem 0;font-weight:700;font-size:1.05rem}.brand img{width:2.25rem;height:2.25rem;border-radius:50%}
+@media(prefers-color-scheme:dark){aside{border-right:1px solid var(--line)}}
+aside .bar{position:static;padding:.8rem 1rem;background:none}aside .bar button{font-size:.87rem;padding:.25rem .6rem}aside .bar,aside .bar div{gap:.4rem}aside .list{flex:1;min-height:8rem;overflow-y:auto;margin:0;padding:.5rem;background:none;border:0;border-radius:0}aside .place{display:none}
+aside footer{position:static;padding:.8rem 1rem}aside footer textarea,aside #status{flex:1 1 100%}aside #status{min-height:1.6em}
+.skip{position:absolute;left:-99rem}.skip:focus{left:1rem;top:.5rem;z-index:2;background:var(--card);padding:.3rem .75rem}main:focus{outline:0}
 [hidden]{display:none!important}
-@media print{nav,footer{display:none}}
+@media(forced-colors:active){.list li:has([aria-current]){outline:1px solid Highlight}button[aria-pressed=true]{forced-color-adjust:none;background:Highlight;color:HighlightText;border-color:Highlight}}
+@media print{.bar,aside,footer{display:none}.split{display:block}}
 `;
 
 const SCRIPT = `
-const claims=[...document.querySelectorAll(".claim")],boxes=claims.map(c=>c.querySelector("input"));
-const text=document.getElementById("text"),copy=document.getElementById("copy"),all=document.getElementById("all");
+const $=id=>document.getElementById(id),claims=[...document.querySelectorAll(".claim")],boxes=claims.map(c=>c.querySelector("input")),replies=claims.map(c=>c.querySelector(".reply"));
+const main=document.querySelector("main"),bar=$("bar"),list=document.querySelector(".list"),filters=[...document.querySelectorAll("button[data-filter]")];
+const side=$("side"),footer=document.querySelector("footer"),wide=matchMedia("(min-width:1100px)"),home=list&&list.previousElementSibling;
+const entries=list?[...list.children]:[],picks=entries.map(e=>e.firstChild),links=entries.map(e=>e.lastChild),text=$("text"),copy=$("copy"),all=$("all"),none=$("none"),status=$("status");
+let filter="";
+let split=false;
 const shown=()=>boxes.filter((b,i)=>!claims[i].hidden);
-function update(){const n=boxes.filter(b=>b.checked).map(b=>b.value);text.value=n.length?"Fix "+n.join(", "):"";copy.disabled=!n.length;copy.textContent="Copy";
-all.textContent=shown().length&&shown().every(b=>b.checked)?"Clear shown":"Tick shown"}
-document.querySelector("nav").addEventListener("click",e=>{const b=e.target.closest("button[data-filter]");if(!b)return;
-document.querySelectorAll("button[data-filter]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));
-claims.forEach(c=>{c.hidden=b.dataset.filter!==""&&c.dataset.tag!==b.dataset.filter});update()});
+// The claim being read: the first one that shows below the bar.
+const edge=()=>split?0:bar.getBoundingClientRect().bottom;
+const reading=()=>claims.find(c=>!c.hidden&&c.getBoundingClientRect().bottom>edge()+8);
+// One line for the claims with the same answer and no note, then one for each note.
+const message=()=>${JSON.stringify(ANSWERS)}.flatMap(answer=>{const plain=[],noted=[];
+boxes.forEach((b,i)=>{if(!b.checked||replies[i].firstChild.value!==answer)return;
+const note=replies[i].lastChild.value.trim();if(note)noted.push(answer+" "+b.value+": "+note);else plain.push(b.value)});
+return [...(plain.length?[answer+" "+plain.join(", ")]:[]),...noted]}).join("\\n");
+function update(note){const on=boxes.filter(b=>b.checked),s=shown(),away=on.filter(b=>!s.includes(b)).length,parts=[];
+replies.forEach((r,i)=>{r.hidden=!boxes[i].checked});picks.forEach((p,i)=>{p.checked=boxes[i].checked});text.value=message();fit();copy.disabled=none.disabled=!on.length;
+all.textContent=(s.every(b=>b.checked)?"Unselect ":"Select ")+(filter?"shown":"all");
+if(filter)parts.push(s.length+" of "+boxes.length+" shown");
+if(on.length)parts.push(on.length+" selected"+(away?", "+away+" hidden":""));
+if(note)parts.push(note);status.textContent=parts.join(" · ")}
+function hideEmptyHeadings(){const blocks=[...main.children],level=e=>/^H[2-6]$/.test(e.tagName)?+e.tagName[1]:e.tagName==="H1"?1:9;
+blocks.forEach((h,i)=>{const l=level(h);if(l===1||l===9)return;let end=i+1;while(end<blocks.length&&level(blocks[end])>l)end++;
+const own=blocks.slice(i+1,end).filter(e=>level(e)===9&&e!==list&&e.tagName!=="HR");
+h.hidden=own.length>0&&own.every(e=>e.matches(".claim")&&e.hidden)})}
+function setFilter(tag){const seen=list&&list.getBoundingClientRect(),read=reading(),top=read&&read.getBoundingClientRect().top;
+// The list already shows the result while the reader is at it, or still above the claims.
+const stay=split?read===claims.find(c=>!c.hidden)&&top>innerHeight/2:seen&&seen.bottom>edge()&&seen.top<innerHeight;
+filter=tag;filters.forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.filter===tag)));
+[...claims,...entries].forEach(e=>{e.hidden=tag!==""&&e.dataset.tag!==tag});hideEmptyHeadings();update();
+if(!stay){if(tag)claims.find(c=>!c.hidden).scrollIntoView();else if(read)scrollBy(0,read.getBoundingClientRect().top-top)}mark()}
+function mark(){const c=reading(),at=c&&c.getBoundingClientRect().top<innerHeight/2?claims.indexOf(c):-1;
+links.forEach((a,i)=>{if(i===at)a.setAttribute("aria-current","true");else a.removeAttribute("aria-current")});
+if(!split||at<0)return;const e=entries[at].getBoundingClientRect(),l=list.getBoundingClientRect();
+if(e.top<l.top)list.scrollTop+=e.top-l.top-8;else if(e.bottom>l.bottom)list.scrollTop+=e.bottom-l.bottom+8}
+// Wide windows keep the filters, the list and the message beside the report; the others keep them around it.
+function place(){split=Boolean(list)&&wide.matches;document.body.classList.toggle("split",split);side.hidden=!split;
+if(split)side.append(bar,list,footer);else{main.prepend(bar);if(list)home.after(list);main.after(footer)}fit();mark()}
+function fit(){text.style.height="auto";text.style.height=text.scrollHeight+text.offsetHeight-text.clientHeight+"px";pad()}
+function pad(){const s=document.documentElement.style;s.scrollPaddingTop=(split?0:bar.offsetHeight)+8+"px";s.scrollPaddingBottom=(split?0:footer.offsetHeight)+8+"px"}
+filters.forEach(b=>b.addEventListener("click",()=>setFilter(b.dataset.filter)));
 all.addEventListener("click",()=>{const s=shown(),on=!s.every(b=>b.checked);s.forEach(b=>{b.checked=on});update()});
-document.addEventListener("change",update);
-copy.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(text.value)}catch{text.select();document.execCommand("copy")}copy.textContent="Copied"});
-update();
+none.addEventListener("click",()=>{boxes.forEach(b=>{b.checked=false});update()});
+document.addEventListener("change",e=>{const i=picks.indexOf(e.target);if(i>=0)boxes[i].checked=picks[i].checked;update()});document.addEventListener("input",e=>{if(e.target.type==="text")update()});
+document.addEventListener("click",e=>{const a=e.target.closest('a[href^="#claim-"]'),c=a&&$(a.hash.slice(1));if(c&&c.hidden)setFilter("")});
+copy.addEventListener("click",async()=>{let ok=true;try{await navigator.clipboard.writeText(text.value)}catch{text.select();ok=document.execCommand("copy")}
+update(ok?"Copied":"Not copied: press Ctrl+C or ⌘C")});
+addEventListener("resize",()=>{fit();mark()});wide.addEventListener("change",place);
+let due=0;addEventListener("scroll",()=>{due||=requestAnimationFrame(()=>{due=0;mark()})},{passive:true});
+// The browser puts the ticks back after Back or a reload, once this script has run.
+addEventListener("pageshow",()=>{update();mark()});
+place();update();
 `;
 
+// The face of the logo, for the sidebar and the browser tab. The page does without it when the file is missing.
+const MARK_IMAGE = ((): string => {
+  try {
+    return `data:image/png;base64,${fs.readFileSync(fileURLToPath(new URL("../assets/mark.png", import.meta.url))).toString("base64")}`;
+  } catch {
+    return "";
+  }
+})();
+
 const sha = (s: string): string => `'sha256-${crypto.createHash("sha256").update(s).digest("base64")}'`;
+
+/** The language of the prose, for screen readers and glyph shapes, or "" when the letters do not tell. */
+function languageOf(markdown: string): string {
+  const prose = markdown.replace(/^\s*(`{3,}|~{3,})[\s\S]*?^\s*\1/gm, "").replace(/`[^`\n]*`/g, "").normalize("NFC");
+  const letters = (prose.match(/\p{L}/gu) ?? []).length;
+  const share = (letter: RegExp): number => (prose.match(letter) ?? []).length / (letters || 1);
+  if (share(/[\p{Script=Hiragana}\p{Script=Katakana}]/gu) > 0.05) return "ja";
+  if (share(/\p{Script=Hangul}/gu) > 0.2) return "ko";
+  if (share(/\p{Script=Han}/gu) > 0.2) return "zh";
+  if (share(/[ăđơư\u1EA0-\u1EF9]/giu) > 0.03) return "vi";
+  return letters && share(/[a-z]/gi) > 0.995 ? "en" : "";
+}
 
 export function renderReport(markdown: string): { html: string; claims: ReportClaim[] } {
   const lines = markdown.replace(/^\uFEFF/, "").split(/\r?\n/);
@@ -245,32 +384,40 @@ export function renderReport(markdown: string): { html: string; claims: ReportCl
   const { claims } = renderer;
   const heading = lines.map((l) => HEADING.exec(l)).find(Boolean);
   const title = heading ? heading[2].replace(/\*\*|`/g, "") : "Crowbar report";
-  const tags = [...new Set(claims.map((c) => c.tag))];
+  // [High] and [HIGH] are one level, under the first spelling.
+  const tags = new Map<string, { label: string; count: number }>();
+  for (const { tag } of claims) {
+    const seen = tags.get(tag.toLowerCase());
+    if (seen) seen.count++;
+    else tags.set(tag.toLowerCase(), { label: tag, count: 1 });
+  }
   const filter = (tag: string, label: string, count: number): string =>
     `<button type="button" data-filter="${escapeHtml(tag)}" aria-pressed="${tag === ""}">${escapeHtml(label)} ${count}</button>`;
-  const nav = claims.length
-    ? `<nav aria-label="Filter">${filter("", "All", claims.length)}${tags.map((t) => filter(t, t, claims.filter((c) => c.tag === t).length)).join("")}<button type="button" id="all">Tick shown</button></nav>`
+  const bar = claims.length
+    ? `<div class="bar" id="bar" lang="en"><div role="group" aria-label="Filter">${filter("", "All", claims.length)}${[...tags].map(([key, t]) => filter(key, t.label, t.count)).join("")}</div><button type="button" id="all">Select all</button></div>`
     : "";
   const footer = claims.length
-    ? `<footer><div><input id="text" readonly aria-label="Message to paste into the chat" placeholder="Tick the claims to fix, then paste this into the chat"><button type="button" id="copy" disabled>Copy</button></div></footer><script>${SCRIPT}</script>`
+    ? `<footer lang="en"><div><textarea id="text" rows="1" readonly aria-label="Message to paste into the chat" placeholder="Select claims, then paste this into the chat"></textarea><span id="status" role="status"></span><button type="button" id="none" disabled>Unselect all</button><button type="button" id="copy" disabled>Copy</button></div></footer><script>${SCRIPT}</script>`
     : "";
-  // The report quotes code under review, so the page may run nothing but the script above and load nothing.
-  const csp = `default-src 'none'; style-src ${sha(CSS)}; script-src ${sha(SCRIPT)}; base-uri 'none'; form-action 'none'`;
+  const aside = claims.length ? `<aside id="side" aria-label="Claims to fix" lang="en" hidden><a class="skip" href="#report">Skip to the report</a><div class="brand">${MARK_IMAGE ? `<img src="${MARK_IMAGE}" alt="">` : ""}Crowbar</div></aside>` : "";
+  // The report quotes code under review, so the page may run nothing but the script above and load nothing: its one image is inside it.
+  const csp = `default-src 'none'; style-src ${sha(CSS)}; script-src ${sha(SCRIPT)}; img-src data:; base-uri 'none'; form-action 'none'`;
+  const lang = languageOf(markdown);
   const html = `<!DOCTYPE html>
 ${MARK}
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html${lang ? ` lang="${lang}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
-<title>${escapeHtml(title)}</title><style>${CSS}</style></head>
-<body><main>${nav}
+<title>${escapeHtml(title)}</title>${MARK_IMAGE ? `<link rel="icon" href="${MARK_IMAGE}">` : ""}<style>${CSS}</style></head>
+<body>${aside}<main id="report" tabindex="-1">${bar}
 ${body}
 </main>${footer}</body></html>
 `;
   return { html, claims };
 }
 
-/** A review or scan report, not another numbered list: a claim names its file and says more below its title. */
+/** A review or scan report, not another numbered list: a claim with more below its title, under a known level or, when the level is translated, with its place. */
 export function isReport(markdown: string): boolean {
-  return renderReport(markdown).claims.some((c) => c.explained && /[\w)\]]\.\w+:\d+/.test(c.title));
+  return renderReport(markdown).claims.some((c) => c.explained && (LEVELS.has(c.tag.toLowerCase()) || (c.tag.length > 1 && /[A-Za-z_][\w./\\-]*(:\d+|#L\d+)/.test(c.title))));
 }
 
 export function writeReportPage(file: string): ReportPage {

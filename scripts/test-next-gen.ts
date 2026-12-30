@@ -8,7 +8,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { resolveDataDir, findProjectRoot, getProjectKey } from "../lib/paths.ts";
 import { isGitWorkTree, isTrackedInHead } from "../lib/git.ts";
 import { hotspotChurn } from "../lib/hotspot-churn.ts";
-import { openPage, renderReport, writeReportPage } from "../lib/report-page.ts";
+import { openPage, isReport, renderReport, writeReportPage } from "../lib/report-page.ts";
 import { finishCut, revertCut, snapshotCut } from "../lib/cut.ts";
 
 function makeTempDir(prefix = "crowbar-ng-"): { dir: string; cleanup: () => void } {
@@ -435,7 +435,8 @@ test("report page: each claim is one card, and nothing from the report runs", ()
     [3, "CAO", "Tên hiển thị sai"],
   ]);
   assert.equal(html.match(/<script>/g)?.length, 1);
-  assert.doesNotMatch(html, /<img|href="javascript/);
+  assert.doesNotMatch(html, /<img (?!src="data:image\/png;base64,[\w+/=]+" alt="">)|href="javascript/);
+  assert.equal(html.match(/<img /g)?.length, 1);
   assert.match(html, /default-src 'none'/);
   assert.match(html, /href="https:\/\/example\.com\/\?a=1&#38;b=2"/);
   assert.match(html, /not a claim, a quoted line/);
@@ -447,13 +448,16 @@ test("report page: bullets that are not indented stay with their claim, and thos
   const bold = "**1. [HIGH] A** (`a.ts:1`)\n- **Fix:** one\n- **Test:** two\n\n**2. [LOW] B** (`b.ts:2`)\n\n- **Fix:** three\n\n## Verdict\n\n- after";
   const cards = (md: string) => renderReport(md).html.match(/<article[\s\S]*?<\/article>/g) ?? [];
   assert.deepEqual(cards(bold).map((c) => c.match(/one|two|three|after/g)), [["one", "two"], ["three"]]);
+  const table = "**1. [HIGH] A** (`a.ts:1`)\n- **Evidence:** ran it\n\n  | a |\n  |---|\n  | 1 |\n\n- **Fix:** one";
+  assert.deepEqual(cards(table).map((c) => /one/.test(c)), [true]);
+  assert.deepEqual(cards("1. [HIGH] A: `a.ts:1`\n- **Fix:** x\n\n- **Ready:** no").map((c) => /Ready/.test(c)), [false]);
   assert.deepEqual(cards("1. [HIGH] A: `a.ts:1`\n\n- **Ready:** no").map((c) => /Ready/.test(c)), [false]);
 });
 
 test("report page: a report without claims is still a page, with nothing to tick", () => {
   const { html, claims } = renderReport("No problems found.\n\n1. Checked the totals\n2. Checked the dates\n");
   assert.deepEqual(claims, []);
-  assert.doesNotMatch(html, /<nav|<footer|<script/);
+  assert.doesNotMatch(html, /id="bar"|<aside|<footer|<script|class="list"/);
   assert.match(html, /<ol><li value="1">/);
 });
 
@@ -495,6 +499,113 @@ test("report page: the Stop hook makes a page of a report, and stays silent for 
     assert.equal(hook("not json"), "");
     assert.equal(hook("{}"), "");
     assert.equal(fs.readdirSync(fx.dir).length, 1);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test("report page: a number listed before its claim, places without an extension, and links to local files", () => {
+  const { claims } = renderReport("1. [API] refunds\n\n## Claims\n\n1. [BLOCKER] **B** (`a.ts:1`)\n   - x");
+  assert.deepEqual(claims.map((c) => c.tag), ["BLOCKER"]);
+  for (const claim of ["[HIGH] A (`.gitignore:1`)", "[CAO] A (`Dockerfile:12`)", "[CAO] A ([a](src/a.ts#L12), `a.ts:12`)", "[Clean up] A (`logo.png`)"]) {
+    assert.equal(isReport(`1. ${claim}\n   - x`), true, claim);
+  }
+  assert.equal(isReport("1. [x] done\n   - x"), false);
+  assert.match(renderReport("see [cut.ts](file:///C:/a/cut.ts#L62)").html, /<p>see cut\.ts<\/p>/);
+});
+
+test("report page: a long report opens with a list of its claims, its index leads to them, and one level is one filter", () => {
+  const claim = (n: number, tag: string) => `${n}. [${tag}] Title ${n} ([a](https://example.com), \`a.ts:${n}\`)\n   - why`;
+  const long = `Intro\n\n# Report\n\nVerdict\n\n## Scope\n\nx\n\n${[claim(1, "HIGH"), claim(2, "High"), claim(3, "LOW"), claim(4, "LOW")].join("\n\n")}`;
+  const { html } = renderReport(`${long}\n\n## Index\n\n1. [HIGH] Short: \`a.ts:1\`\n2. [LOW] Another list`);
+  assert.match(html, /<p>Verdict<\/p>\n<ol class="list"/);
+  assert.equal(html.match(/<li class="\w+" data-tag="\w+"><input type="checkbox" aria-label="\d"><a href="#claim-\d"><span/g)?.length, 4);
+  // The place is apart, so that the sidebar can leave it out; a link in the title is not nested in the entry's own.
+  assert.match(html, /<span class="title">Title 1<span class="place"> \(a, <code>a\.ts:1<\/code>\)<\/span><\/span><\/a><\/li>/);
+  assert.match(html, /data-filter="high" aria-pressed="false">HIGH 2</);
+  assert.match(html, /<li value="1"><a href="#claim-1">\[HIGH\] Short/);
+  assert.match(html, /<li value="2"><p>\[LOW\] Another list/);
+  assert.doesNotMatch(renderReport(REPORT).html, /class="list"/);
+
+  // An index of every claim repeats the list: it goes, with its heading unless something else is under it.
+  const index = [1, 2, 3, 4].map((n) => `${n}. [${n < 3 ? "HIGH" : "LOW"}] Short ${n}: \`a.ts:${n}\``).join("\n");
+  assert.doesNotMatch(renderReport(`${long}\n\n## Index\n\n${index}`).html, /Short|Index/);
+  const kept = renderReport(`${long}\n\n## Verdict\n\n${index}\n\nNot ready`).html;
+  assert.doesNotMatch(kept, /Short/);
+  assert.match(kept, /<h2>Verdict<\/h2>\n<p>Not ready/);
+});
+
+test("report page: a ticked claim can be answered with a choice and a note", () => {
+  const { html } = renderReport(REPORT);
+  assert.equal(html.match(/<div class="reply" lang="en" hidden><select aria-label="Answer to claim \d"><option>Fix<\/option><option>Explain<\/option><option>Not a bug<\/option><\/select><input type="text"/g)?.length, 3);
+
+  // The page's own script, on stand-ins for its elements.
+  const source = /\n(const message=[\s\S]*?)\nfunction update/.exec(html)?.[1];
+  const say = (...claims: [boolean, string, string][]) =>
+    new Function("boxes", "replies", `${source};return message()`)(
+      claims.map(([checked], i) => ({ checked, value: String(i + 1) })),
+      claims.map(([, answer, note]) => ({ firstChild: { value: answer }, lastChild: { value: note } })),
+    );
+  assert.equal(say([true, "Fix", ""], [false, "Explain", "left over"], [true, "Fix", " "]), "Fix 1, 3");
+  assert.equal(say([true, "Not a bug", "by design"], [true, "Explain", ""], [true, "Fix", "use v-model"], [true, "Fix", ""]), "Fix 4\nFix 3: use v-model\nExplain 2\nNot a bug 1: by design");
+  assert.equal(say([false, "Fix", ""]), "");
+});
+
+test("report page: the page names the language of its prose", () => {
+  const lang = (md: string) => /<html(?: lang="(\w+)")?>/.exec(renderReport(md).html)?.[1];
+  assert.equal(lang("Chọn gym khác nhưng vẫn ra gym của mình"), "vi");
+  assert.equal(lang("合計が表示されません。`total` を確認してください"), "ja");
+  assert.equal(lang("The total is wrong when `名前を表示する` is empty"), "en");
+  assert.equal(lang("Le total est erroné après la mise à jour"), undefined);
+});
+
+test("report page: the Stop hook answers and exits although the host keeps the pipe open", async () => {
+  const fx = makeTempDir();
+  try {
+    const env = { ...process.env, CROWBAR_NO_OPEN: "1", TMPDIR: fx.dir, TEMP: fx.dir, TMP: fx.dir };
+    const child = spawn(process.execPath, [path.resolve("hooks", "report-page.js")], { env, stdio: ["pipe", "pipe", "pipe"] });
+    let out = "";
+    child.stdout.on("data", (c: Buffer) => (out += c.toString("utf8")));
+    const closed = new Promise((resolve) => child.on("close", resolve));
+    child.stdin.write(JSON.stringify({ last_assistant_message: REPORT }));
+    assert.equal(await Promise.race([closed, new Promise((resolve) => setTimeout(() => resolve("still open"), 8000))]), 0);
+    assert.match(JSON.parse(out).systemMessage, /report\.html$/);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test("CLI: a switch before the file does not swallow it", () => {
+  const fx = makeTempDir();
+  try {
+    const file = path.join(fx.dir, "r.md");
+    fs.writeFileSync(file, REPORT);
+    const out = execFileSync(process.execPath, [path.resolve("cli", "crowbar.js"), "report", "--no-open", "--json", file], { encoding: "utf8" });
+    assert.equal(JSON.parse(out).claims.length, 3);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test("hotspots: a merge commit is not counted", () => {
+  const fx = makeTempDir();
+  try {
+    const { repo } = makeRepo(fx.dir, { "a.ts": "0\n" });
+    const main = git(repo, "branch", "--show-current").trim();
+    for (let i = 1; i <= 2; i++) {
+      git(repo, "checkout", "-q", "-b", `side${i}`);
+      fs.writeFileSync(path.join(repo, "a.ts"), `${i}\n`);
+      git(repo, "commit", "-q", "-am", `fix: ${i}`);
+      git(repo, "checkout", "-q", main);
+      fs.writeFileSync(path.join(repo, `main${i}.ts`), "x\n");
+      git(repo, "add", ".");
+      git(repo, "commit", "-q", "-m", `main ${i}`);
+      git(repo, "merge", "-q", "--no-ff", "--no-edit", `side${i}`);
+    }
+    // Seven commits, two of them merges.
+    const res = hotspotChurn({ cwd: repo });
+    assert.equal(res.commitsAnalyzed, 5);
+    assert.deepEqual(res.hotspots, [{ file: "a.ts", commits: 3, fixCommits: 2 }]);
   } finally {
     fx.cleanup();
   }
