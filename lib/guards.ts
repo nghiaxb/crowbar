@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { checkOutcome } from "./check-command.ts";
+import { checkOutcome, failureCount } from "./check-command.ts";
 import { LOCKFILES, isTrackedInHead, normalizeSlashes } from "./git.ts";
 import { findProjectRoot, getSessionFilePath } from "./paths.ts";
 import type { GuardDecision, NormalizedHookEvent, SessionSpiralState } from "./types.ts";
@@ -32,7 +32,7 @@ const EDIT_TOOLS = new Set([
   "afterfileedit",
 ]);
 
-const CMD_TOOLS = new Set(["bash", "run_command", "shell", "execute_command"]);
+const CMD_TOOLS = new Set(["bash", "powershell", "run_command", "shell", "execute_command"]);
 
 function isTestPath(rel: string): boolean {
   const norm = normalizeSlashes(rel);
@@ -63,33 +63,21 @@ function readFirstLines(fullPath: string, maxBytes = 4096, maxLines = 10): strin
 }
 
 function readSessionState(file: string): SessionSpiralState {
-  if (!fs.existsSync(file)) {
-    return {
-      editsSinceGreen: {},
-      consecutiveTestFailures: 0,
-      pendingAntigravityNotice: null,
-      promptedContracts: {},
-      updatedAt: Date.now(),
-    };
-  }
+  let raw: Partial<SessionSpiralState> = {};
   try {
-    const raw = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<SessionSpiralState>;
-    return {
-      editsSinceGreen: raw.editsSinceGreen && typeof raw.editsSinceGreen === "object" ? raw.editsSinceGreen : {},
-      consecutiveTestFailures: typeof raw.consecutiveTestFailures === "number" ? raw.consecutiveTestFailures : 0,
-      pendingAntigravityNotice: typeof raw.pendingAntigravityNotice === "string" ? raw.pendingAntigravityNotice : null,
-      promptedContracts: raw.promptedContracts && typeof raw.promptedContracts === "object" ? raw.promptedContracts : {},
-      updatedAt: Date.now(),
-    };
+    raw = (JSON.parse(fs.readFileSync(file, "utf8")) || {}) as Partial<SessionSpiralState>;
   } catch {
-    return {
-      editsSinceGreen: {},
-      consecutiveTestFailures: 0,
-      pendingAntigravityNotice: null,
-      promptedContracts: {},
-      updatedAt: Date.now(),
-    };
+    // No state yet, or an unreadable one: start afresh.
   }
+  return {
+    red: raw.red === true,
+    failures: typeof raw.failures === "number" ? raw.failures : null,
+    editedSinceRed: Array.isArray(raw.editedSinceRed) ? raw.editedSinceRed : [],
+    failedFixes: raw.failedFixes && typeof raw.failedFixes === "object" ? raw.failedFixes : {},
+    pendingAntigravityNotice: typeof raw.pendingAntigravityNotice === "string" ? raw.pendingAntigravityNotice : null,
+    promptedContracts: raw.promptedContracts && typeof raw.promptedContracts === "object" ? raw.promptedContracts : {},
+    updatedAt: Date.now(),
+  };
 }
 
 function writeSessionState(file: string, state: SessionSpiralState): void {
@@ -159,6 +147,17 @@ export function evaluatePreToolGuard(input: NormalizedHookEvent, opts: GuardOpts
   return { action: "allow" };
 }
 
+const PROSE_RE = /\.(md|mdx|txt|rst|adoc)$/i;
+// The rules' own limit: when a second fix fails, stop.
+const MAX_FAILED_FIXES = 2;
+// A fix touches a few files; an edit round over more is a feature being built while a check happens to be red.
+const MAX_FILES_IN_A_FIX = 3;
+
+/**
+ * A spiral is: check fails, file X edited, check still fails, X edited again, still fails. Edits that pile up without a
+ * failing check between them, that bring the number of failures
+ * down, or that spread over many files are ordinary work.
+ */
 export function recordPostToolAndCheckSpiral(
   input: NormalizedHookEvent,
   opts: GuardOpts = {}
@@ -178,54 +177,51 @@ export function recordPostToolAndCheckSpiral(
       ? input.targetFile
       : path.resolve(input.cwd, input.targetFile);
     const rel = normalizeSlashes(path.relative(root, fullPath));
-    if (rel && !rel.startsWith("..") && !isTestPath(rel)) {
-      state.editsSinceGreen[rel] = (state.editsSinceGreen[rel] || 0) + 1;
+    const inRepo = rel && !rel.startsWith("..") && !path.isAbsolute(rel);
+    if (inRepo && state.red && !isTestPath(rel) && !PROSE_RE.test(rel) && !state.editedSinceRed.includes(rel)) {
+      state.editedSinceRed.push(rel);
       writeSessionState(sessFile, state);
     }
     return { tripped: false };
   }
 
   if (CMD_TOOLS.has(tool)) {
-    const outcome = input.interrupted ? null : checkOutcome(input.commandLine || "", Boolean(input.failed));
+    const outcome = input.interrupted ? null : checkOutcome(input.commandLine || "", Boolean(input.failed), input.output);
     if (!outcome) {
       return { tripped: false };
     }
     if (outcome === "passed") {
-      state.editsSinceGreen = {};
-      state.consecutiveTestFailures = 0;
-      state.pendingAntigravityNotice = null;
-      writeSessionState(sessFile, state);
+      if (state.red) {
+        writeSessionState(sessFile, { ...state, red: false, failures: null, editedSinceRed: [], failedFixes: {}, pendingAntigravityNotice: null });
+      }
       return { tripped: false };
     }
 
-    // Command failed: check if we're repeatedly editing the same production file(s)
-    let topFile = "";
-    let maxEdits = 0;
-    for (const [f, count] of Object.entries(state.editsSinceGreen)) {
-      if (count > maxEdits) {
-        maxEdits = count;
-        topFile = f;
-      }
+    const failures = failureCount(input.output || "");
+    if ((failures !== null && state.failures !== null && failures < state.failures) || state.editedSinceRed.length > MAX_FILES_IN_A_FIX) {
+      state.failedFixes = {};
+    } else {
+      for (const f of state.editedSinceRed) state.failedFixes[f] = (state.failedFixes[f] || 0) + 1;
     }
+    state.red = true;
+    state.failures = failures;
+    state.editedSinceRed = [];
 
-    if (maxEdits >= 2) {
-      state.consecutiveTestFailures += 1;
-    }
-
-    if (maxEdits >= 3 && state.consecutiveTestFailures >= 2) {
-      const message =
-        `[CROWBAR CIRCUIT BREAKER] "${topFile}" has been edited ${maxEdits} times while verification failed ${state.consecutiveTestFailures} times in a row. ` +
-        `STOP PATCHING. Do not edit code again on this turn: state which hypothesis failed, trace the data back to where it first goes wrong (or run the crowbar diagnose / grill skill), and bring the root cause to the user.`;
-      state.editsSinceGreen[topFile] = 1;
-      state.consecutiveTestFailures = 0;
-      if (input.harness === "antigravity") {
-        state.pendingAntigravityNotice = message;
-      }
+    const file = Object.keys(state.failedFixes).find((f) => (state.failedFixes[f] || 0) >= MAX_FAILED_FIXES);
+    if (!file) {
       writeSessionState(sessFile, state);
-      return { tripped: true, message };
+      return { tripped: false };
     }
-
+    const message =
+      `[CROWBAR CIRCUIT BREAKER] ${MAX_FAILED_FIXES} fixes in a row to "${file}" left the check failing. ` +
+      `Stop patching it: say which hypothesis failed, then trace the data back to where it first goes wrong (the crowbar diagnose skill does this) before the next edit. ` +
+      `When the cause is still unclear, or the fix needs a decision that is not yours, bring what you found to the user instead of a third fix.`;
+    state.failedFixes = {};
+    if (input.harness === "antigravity") {
+      state.pendingAntigravityNotice = message;
+    }
     writeSessionState(sessFile, state);
+    return { tripped: true, message };
   }
 
   return { tripped: false };

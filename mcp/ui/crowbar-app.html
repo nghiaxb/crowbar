@@ -186,6 +186,8 @@
         if (!ctx || typeof ctx !== "object") return;
         if (ctx.theme === "dark" || ctx.theme === "light") {
           document.documentElement.setAttribute("data-theme", ctx.theme);
+          // A host's variables may use light-dark(), which follows color-scheme.
+          document.documentElement.style.colorScheme = ctx.theme;
         }
         const vars = ctx.styles && ctx.styles.variables;
         if (vars && typeof vars === "object") {
@@ -325,7 +327,7 @@
             html += '<input type="radio" name="q_' + esc(q.id) + '"' + (active ? " checked" : "") + " />";
             html += "<div><div><strong>" + esc(o.label) + "</strong></div>" + (o.sub ? '<div class="muted">' + esc(o.sub) + "</div>" : "") + "</div></label>";
           });
-          html += '<input class="note-input" data-note="' + esc(q.id) + '" placeholder="Optional override or note…" value="' + esc(state.notes[q.id] || "") + '" />';
+          html += '<input class="note-input" data-note="' + esc(q.id) + '" placeholder="Add a note or a change…" value="' + esc(state.notes[q.id] || "") + '" />';
           html += "</div>";
         });
 
@@ -430,8 +432,12 @@
             const decisions = [];
             const lines = ["Settled grill decisions:"];
             qs.forEach(function (q, i) {
-              const chosen = (state.notes[q.id] && state.notes[q.id].trim()) || state.selections[q.id] || q.recommended || "Accepted";
-              decisions.push({ topic: q.title, category: q.tag || "PLAN", decision: chosen, reason: q.reason || "user selected" });
+              const picked = state.selections[q.id] || q.recommended || "Accepted";
+              const note = (state.notes[q.id] || "").trim();
+              const chosen = note ? picked + " (user's note, wins where they differ: " + note + ")" : picked;
+              // The recommendation's reason says nothing about another choice.
+              const reason = picked === q.recommended && q.reason ? q.reason : "user selected";
+              decisions.push({ topic: q.title, category: q.tag || "PLAN", decision: chosen, reason });
               lines.push((i + 1) + ". [" + (q.tag || "PLAN") + "] " + q.title + ": " + chosen);
             });
             state.toast = "";

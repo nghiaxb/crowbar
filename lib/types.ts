@@ -107,6 +107,8 @@ export interface NormalizedHookEvent {
   failed?: boolean;
   /** The user stopped the command. */
   interrupted?: boolean;
+  /** What the command printed. */
+  output?: string;
   errorText?: string;
   source?: string;
 }
@@ -117,8 +119,14 @@ export interface GuardDecision {
 }
 
 export interface SessionSpiralState {
-  editsSinceGreen: Record<string, number>;
-  consecutiveTestFailures: number;
+  /** The last check failed. */
+  red: boolean;
+  /** How many failures that check reported, when it said so. */
+  failures: number | null;
+  /** Code files edited since that check. */
+  editedSinceRed: string[];
+  /** Per file: edits made after a failed check that left the next check failing too. */
+  failedFixes: Record<string, number>;
   pendingAntigravityNotice: string | null;
   promptedContracts: Record<string, boolean>;
   updatedAt: number;

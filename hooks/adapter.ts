@@ -74,6 +74,9 @@ export function normalizeHookInput(
   const targetFile = extractTargetFile(toolArgs);
   const commandLine = extractCommandLine(toolArgs);
 
+  const resp = asObj(payload.tool_response);
+  // Antigravity leaves `error` empty for a command that failed, and says so in the first line of `result`.
+  const agyExit = typeof payload.result === "string" ? /^Command exited with code (\d+)/.exec(payload.result) : null;
   let failed = false;
   let errorText: string | undefined;
   if (cliEvent === "PostToolUseFailure") {
@@ -82,8 +85,10 @@ export function normalizeHookInput(
   } else if (typeof payload.error === "string" && payload.error.trim()) {
     failed = true;
     errorText = payload.error.trim();
+  } else if (agyExit && agyExit[1] !== "0") {
+    failed = true;
+    errorText = `exit code ${agyExit[1]}`;
   } else {
-    const resp = asObj(payload.tool_response);
     if (typeof resp.exit_code === "number" && resp.exit_code !== 0) {
       failed = true;
       errorText = `exit code ${resp.exit_code}`;
@@ -92,6 +97,11 @@ export function normalizeHookInput(
       errorText = "tool error";
     }
   }
+
+  // Claude Code sends the output in `tool_response`, or in `error` when the command failed; Antigravity in `result`.
+  const output = [payload.tool_response, payload.result, resp.stdout, resp.stderr, resp.output, payload.error]
+    .filter((v): v is string => typeof v === "string")
+    .join("\n");
 
   // The user stopped the command: that is no result.
   const interrupted = payload.is_interrupt === true;
@@ -108,6 +118,7 @@ export function normalizeHookInput(
     ...(commandLine ? { commandLine } : {}),
     failed,
     interrupted,
+    ...(output ? { output } : {}),
     ...(errorText ? { errorText } : {}),
     ...(source ? { source } : {}),
   };

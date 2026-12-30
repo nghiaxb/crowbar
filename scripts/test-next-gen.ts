@@ -380,11 +380,12 @@ test("circuit breaker: reading tests changes nothing, phpunit counts, and a stop
     const edit = (sessionId: string) => recordPostToolAndCheckSpiral({ harness: "claude", event: "PostToolUse", cwd: repo, sessionId, toolName: "Edit", targetFile: "src/a.php" }, opts);
     const run = (sessionId: string, commandLine: string, failed: boolean, interrupted = false) =>
       recordPostToolAndCheckSpiral({ harness: "claude", event: "PostToolUse", cwd: repo, sessionId, toolName: "Bash", commandLine, failed, interrupted }, opts).tripped;
-    edit("a"); edit("a"); run("a", "vendor/bin/phpunit", true);
+    run("a", "vendor/bin/phpunit", true);
+    edit("a"); run("a", "vendor/bin/phpunit", true);
     run("a", "cat tests/ATest.php", false);
     edit("a");
     assert.equal(run("a", "vendor/bin/phpunit", true), true);
-    edit("b"); edit("b"); edit("b");
+    run("b", "npm test", true); edit("b"); run("b", "npm test", true); edit("b");
     assert.equal(run("b", "grep -rn x test/", true), false);
     assert.equal(run("b", "grep -rn y test/", true), false);
     assert.equal(run("b", "npm test", true, true), false);
@@ -497,7 +498,7 @@ test("Task 4: Contract & Generated-File Guard blocks @generated, prompts on comm
   }
 });
 
-test("Task 4: Patch-Spiral Circuit Breaker trips at 3 edits + 2 test failures, resets on green test, and emits strict Antigravity protojson", () => {
+test("Task 4: Patch-Spiral Circuit Breaker trips when a second fix fails, resets on green test, and emits strict Antigravity protojson", () => {
   const fx = makeTempDir();
   try {
     const home = path.join(fx.dir, "home");
@@ -531,7 +532,7 @@ test("Task 4: Patch-Spiral Circuit Breaker trips at 3 edits + 2 test failures, r
       errorText: undefined,
     };
 
-    recordPostToolAndCheckSpiral(editEvt, opts);
+    recordPostToolAndCheckSpiral(failCmd, opts);
     recordPostToolAndCheckSpiral(editEvt, opts);
     assert.equal(recordPostToolAndCheckSpiral(failCmd, opts).tripped, false);
     recordPostToolAndCheckSpiral(editEvt, opts);
@@ -546,6 +547,7 @@ test("Task 4: Patch-Spiral Circuit Breaker trips at 3 edits + 2 test failures, r
 
     // Passing test resets spiral counters
     recordPostToolAndCheckSpiral(editEvt, opts);
+    recordPostToolAndCheckSpiral(failCmd, opts);
     recordPostToolAndCheckSpiral(editEvt, opts);
     recordPostToolAndCheckSpiral(passCmd, opts);
     recordPostToolAndCheckSpiral(editEvt, opts);
@@ -576,46 +578,19 @@ test("Task 4: Patch-Spiral Circuit Breaker trips at 3 edits + 2 test failures, r
     assert.equal(preOut.decision, "deny");
 
     // PostToolUse on Antigravity NEVER emits overwriteResult (returns {})
+    // As a live session sends it: `error` stays empty, the exit code is in the text of `result`.
+    const post = (name: string, args: Record<string, string>, result = "Created file.") =>
+      JSON.parse(
+        execFileSync(process.execPath, [runHookPath, "PostToolUse", "--harness=antigravity"], {
+          cwd: repo,
+          env: hookEnv,
+          encoding: "utf8",
+          input: JSON.stringify({ conversationId: "conv-agy", cwd: repo, hookEventName: "PostToolUse", error: "", result, toolCall: { id: "t", name, args } }),
+        })
+      );
     for (let i = 0; i < 3; i++) {
-      const postEditOut = JSON.parse(
-        execFileSync(
-          process.execPath,
-          [runHookPath, "PostToolUse", "--harness=antigravity"],
-          {
-            cwd: repo,
-            env: hookEnv,
-            encoding: "utf8",
-            input: JSON.stringify({
-              conversationId: "conv-agy",
-              cwd: repo,
-              hookEventName: "PostToolUse",
-              toolCall: { id: `e${i}`, name: "edit_file", args: { Path: "src/pay.ts" } },
-            }),
-          }
-        )
-      );
-      assert.deepEqual(postEditOut, {});
-    }
-    for (let i = 0; i < 2; i++) {
-      const postCmdOut = JSON.parse(
-        execFileSync(
-          process.execPath,
-          [runHookPath, "PostToolUse", "--harness=antigravity"],
-          {
-            cwd: repo,
-            env: hookEnv,
-            encoding: "utf8",
-            input: JSON.stringify({
-              conversationId: "conv-agy",
-              cwd: repo,
-              hookEventName: "PostToolUse",
-              error: "exit status 1",
-              toolCall: { id: `c${i}`, name: "run_command", args: { CommandLine: "npm test" } },
-            }),
-          }
-        )
-      );
-      assert.deepEqual(postCmdOut, {});
+      assert.deepEqual(post("run_command", { CommandLine: "npm test" }, "Command exited with code 1.\n\nCommand output:\n# fail 1\n"), {});
+      if (i < 2) assert.deepEqual(post("edit_file", { Path: "src/pay.ts" }), {});
     }
 
     // Next PreInvocation delivers strict protojson injectSteps ONCE, then {}
@@ -1027,4 +1002,68 @@ test("Review Regression D: MCP server handles batch arrays, missing UI errors wi
   } finally {
     fx.cleanup();
   }
+});
+
+test("checkOutcome: reads the summary when a pipe hides the exit code", () => {
+  const out = (cmd: string, text: string, failed = false) => checkOutcome(cmd, failed, text);
+  assert.equal(out("npm test 2>&1 | tail -20", "# pass 3\n# fail 1"), "failed");
+  assert.equal(out("npm test 2>&1 | tail -20", "ℹ pass 4\nℹ fail 0"), "passed");
+  assert.equal(out("docker exec app php artisan test | tail", "  Tests:    2 failed, 30 passed (90 assertions)"), "failed");
+  assert.equal(out("docker exec app php artisan test | tail", "  Tests:    32 passed (90 assertions)"), "passed");
+  assert.equal(out("vendor/bin/phpunit | tail -5", "FAILURES!\nTests: 4, Assertions: 9, Failures: 1."), "failed");
+  assert.equal(out("vendor/bin/phpunit | tail -5", "OK (4 tests, 9 assertions)"), "passed");
+  assert.equal(out("uv run pytest -q 2>&1 | tail -3", "1 failed, 20 passed in 1.20s"), "failed");
+  assert.equal(out("uv run pytest -q 2>&1 | tail -3; echo done", "20 passed in 1.20s\ndone"), "passed");
+  assert.equal(out("npx vitest run | tail", " Test Files  1 failed | 3 passed (4)\n      Tests  1 failed | 9 passed (10)"), "failed");
+  assert.equal(out("npx vitest run | tail", " Test Files  4 passed (4)\n      Tests  \u001b[32m10 passed\u001b[39m (10)"), "passed");
+  assert.equal(out("npx jest | tail", "Tests:       1 failed, 2 passed, 3 total"), "failed");
+  assert.equal(out('npx tsc --noEmit | head; echo "exit=$?"', "src/a.ts(3,1): error TS2304: Cannot find name 'x'."), "failed");
+  assert.equal(out("npx eslint src | tail", "✖ 3 problems (2 errors, 1 warning)"), "failed");
+  assert.equal(out("cargo test | tail", "test result: ok. 3 passed; 0 failed; 0 ignored"), "passed");
+  assert.equal(out("go test ./... | tail", "--- FAIL: TestX (0.00s)\nFAIL\tpkg/x\t0.1s"), "failed");
+  // No summary, or a command that runs no check, says nothing.
+  assert.equal(out("npm test | tail -1", "done"), null);
+  assert.equal(out("cat test.log | tail", "Tests: 2 failed, 3 passed"), null);
+  assert.equal(out("cat > notes.md <<'EOF'\nnpm test\nEOF\ncat old.log", "1 failed, 20 passed in 1.20s"), null);
+});
+
+test("circuit breaker: ordinary work never trips it, a piped spiral does", () => {
+  const fx = makeTempDir();
+  try {
+    const { repo, home } = makeRepo(fx.dir, { "src/a.js": "1\n" });
+    const opts = { homeDir: home, env: {} };
+    const at = (sessionId: string) => ({ harness: "claude" as const, event: "PostToolUse", cwd: repo, sessionId });
+    const edit = (s: string, targetFile = "src/a.js") => recordPostToolAndCheckSpiral({ ...at(s), toolName: "Edit", targetFile }, opts);
+    const red = (s: string, n: number) =>
+      recordPostToolAndCheckSpiral({ ...at(s), toolName: "Bash", commandLine: "npm test 2>&1 | tail -5", output: `# pass 1\n# fail ${n}` }, opts).tripped;
+    // Many edits, then two failures with no edit between them.
+    for (let i = 0; i < 9; i++) edit("many");
+    assert.deepEqual([red("many", 2), red("many", 2), red("many", 2)], [false, false, false]);
+    // Each fix brings the failures down.
+    red("fewer", 5); edit("fewer");
+    assert.equal(red("fewer", 3), false); edit("fewer");
+    assert.equal(red("fewer", 1), false);
+    // A different file each time, a document, a file outside the repo.
+    for (const f of ["src/b.js", "src/c.js", "src/d.js"]) { red("files", 1); edit("files", f); }
+    assert.equal(red("files", 1), false);
+    for (const f of ["CLAUDE.md", path.join(fx.dir, "notes.js")]) {
+      red("prose", 1); edit("prose", f); red("prose", 1); edit("prose", f);
+      assert.equal(red("prose", 1), false, f);
+    }
+    red("spiral", 1); edit("spiral"); assert.equal(red("spiral", 1), false); edit("spiral"); assert.equal(red("spiral", 1), true);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test("Codex: the server starts in the plugin folder, and asks for the project instead of reading its own", () => {
+  const server = JSON.parse(fs.readFileSync(".codex-plugin/mcp.json", "utf8")).mcpServers.crowbar;
+  assert.equal(server.cwd, ".");
+  const call = (args: Record<string, unknown>) => {
+    const input = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "crowbar_sweep_audit", arguments: args } }) + "\n";
+    return JSON.parse(execFileSync(process.execPath, server.args, { cwd: server.cwd, input, encoding: "utf8" })).result;
+  };
+  assert.equal(call({ term: "guards" }).isError, true);
+  assert.match(call({ term: "guards" }).content[0].text, /Pass `cwd`/);
+  assert.ok(!call({ term: "guards", cwd: path.resolve("lib") }).isError);
 });

@@ -12,6 +12,7 @@ import { findProjectRoot } from "../lib/paths.ts";
 import { formatSweep, sweepAudit } from "../lib/sweep-audit.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PLUGIN_ROOT = path.resolve(__dirname, "..");
 const UI_URI = "ui://crowbar/app.html";
 const UI_HTML_PATH = path.join(__dirname, "ui", "crowbar-app.html");
 
@@ -24,7 +25,7 @@ for (const arg of process.argv.slice(2)) {
   }
 }
 
-const CWD = { type: "string", description: "Repo folder; default: where the server runs." };
+const CWD = { type: "string", description: "The project folder, absolute." };
 
 // Every session pays for these texts, so each says only what the model needs to pick the tool and call it.
 const TOOLS = [
@@ -169,6 +170,10 @@ function asRecord(v: unknown): Record<string, unknown> {
 function handleToolCall(name: string, rawArgs: unknown): Record<string, unknown> {
   const args = asRecord(rawArgs);
   const cwd = typeof args.cwd === "string" && args.cwd ? args.cwd : process.cwd();
+  // Codex starts the server in the plugin's own folder: without `cwd` a tool would answer about crowbar, not the project.
+  if (!args.cwd && path.resolve(cwd) === PLUGIN_ROOT && !name.startsWith("crowbar_ui_")) {
+    return { isError: true, content: [{ type: "text", text: "Pass `cwd`: the absolute path of the project folder." }] };
+  }
 
   if (name === "crowbar_sweep_audit") {
     const term = typeof args.term === "string" ? args.term : "";
