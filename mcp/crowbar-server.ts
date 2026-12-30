@@ -137,6 +137,7 @@ const TOOLS = [
       properties: {
         title: { type: "string", description: "Plan or feature title." },
         round: { type: "number", description: "Grill round number." },
+        cwd: { type: "string", description: "Optional repository/workspace root path." },
         questions: {
           type: "array",
           items: {
@@ -307,14 +308,18 @@ function handleToolCall(name: string, rawArgs: unknown): Record<string, unknown>
     }
     if (action === "record_batch" && Array.isArray(args.decisions)) {
       let state = getLedger({ cwd });
+      let recorded = 0;
       for (const item of args.decisions) {
         const d = asRecord(item);
-        if (d.topic && d.decision) {
+        const topic = typeof d.topic === "string" ? d.topic.trim() : "";
+        const decision = typeof d.decision === "string" ? d.decision.trim() : "";
+        if (topic && decision) {
+          recorded++;
           state = {
             ...recordDecision({
-              topic: String(d.topic),
+              topic,
               category: String(d.category || "PLAN"),
-              decision: String(d.decision),
+              decision,
               reason: String(d.reason || ""),
               cwd,
             }),
@@ -323,7 +328,7 @@ function handleToolCall(name: string, rawArgs: unknown): Record<string, unknown>
         }
       }
       return {
-        content: [{ type: "text", text: `Recorded ${args.decisions.length} settled decisions.` }],
+        content: [{ type: "text", text: `Recorded ${recorded} settled decision(s).` }],
         structuredContent: state,
       };
     }
@@ -403,7 +408,7 @@ function handleToolCall(name: string, rawArgs: unknown): Record<string, unknown>
 
 type FramingMode = "content-length" | "newline";
 
-function sendResponse(mode: FramingMode, payload: Record<string, unknown>): void {
+function sendResponse(mode: FramingMode, payload: unknown): void {
   const json = JSON.stringify(payload);
   if (mode === "newline") {
     process.stdout.write(json + "\n");
@@ -413,124 +418,141 @@ function sendResponse(mode: FramingMode, payload: Record<string, unknown>): void
   process.stdout.write(`Content-Length: ${byteLen}\r\n\r\n${json}`);
 }
 
-function handleRpcMessage(mode: FramingMode, msg: Record<string, unknown>): void {
+function buildRpcResponse(msg: Record<string, unknown>): Record<string, unknown> | null {
   const id = msg.id;
   const method = typeof msg.method === "string" ? msg.method : "";
 
-  // Notifications have no `id` and expect no response.
   if (id === undefined) {
-    return;
+    return null;
   }
 
   const params = asRecord(msg.params);
 
-  if (method === "initialize") {
-    const clientProto = typeof params.protocolVersion === "string" ? params.protocolVersion : "2025-03-26";
-    sendResponse(mode, {
-      jsonrpc: "2.0",
-      id,
-      result: {
-        protocolVersion: clientProto,
-        capabilities: {
-          tools: {},
-          resources: {},
-        },
-        serverInfo: {
-          name: "crowbar",
-          version: "0.2.9",
-        },
-      },
-    });
-    return;
-  }
-
-  if (method === "ping") {
-    sendResponse(mode, { jsonrpc: "2.0", id, result: {} });
-    return;
-  }
-
-  if (method === "tools/list") {
-    sendResponse(mode, { jsonrpc: "2.0", id, result: { tools: TOOLS } });
-    return;
-  }
-
-  if (method === "tools/call") {
-    try {
-      const toolName = typeof params.name === "string" ? params.name : "";
-      const result = handleToolCall(toolName, params.arguments);
-      sendResponse(mode, { jsonrpc: "2.0", id, result });
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      sendResponse(mode, {
+  try {
+    if (method === "initialize") {
+      const clientProto = typeof params.protocolVersion === "string" ? params.protocolVersion : "2025-03-26";
+      return {
         jsonrpc: "2.0",
         id,
-        result: { isError: true, content: [{ type: "text", text: `Tool error: ${message}` }] },
-      });
-    }
-    return;
-  }
-
-  if (method === "resources/list") {
-    sendResponse(mode, {
-      jsonrpc: "2.0",
-      id,
-      result: {
-        resources: [
-          {
-            uri: UI_URI,
-            name: "Crowbar Interactive App",
-            description: "1-click Grill Decision Deck and Review/Scan Triage Board",
-            mimeType: "text/html;profile=mcp-app",
-            _meta: { ui: { prefersBorder: false } },
+        result: {
+          protocolVersion: clientProto,
+          capabilities: {
+            tools: {},
+            resources: {},
           },
-        ],
-      },
-    });
-    return;
-  }
+          serverInfo: {
+            name: "crowbar",
+            version: "0.2.9",
+          },
+        },
+      };
+    }
 
-  if (method === "resources/read") {
-    const uri = typeof params.uri === "string" ? params.uri : "";
-    if (uri !== UI_URI) {
-      sendResponse(mode, {
+    if (method === "ping") {
+      return { jsonrpc: "2.0", id, result: {} };
+    }
+
+    if (method === "tools/list") {
+      return { jsonrpc: "2.0", id, result: { tools: TOOLS } };
+    }
+
+    if (method === "tools/call") {
+      try {
+        const toolName = typeof params.name === "string" ? params.name : "";
+        const result = handleToolCall(toolName, params.arguments);
+        return { jsonrpc: "2.0", id, result };
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: { isError: true, content: [{ type: "text", text: `Tool error: ${message}` }] },
+        };
+      }
+    }
+
+    if (method === "resources/list") {
+      return {
         jsonrpc: "2.0",
         id,
-        error: { code: -32602, message: `Unknown resource URI: ${uri}` },
-      });
-      return;
+        result: {
+          resources: [
+            {
+              uri: UI_URI,
+              name: "Crowbar Interactive App",
+              description: "1-click Grill Decision Deck and Review/Scan Triage Board",
+              mimeType: "text/html;profile=mcp-app",
+              _meta: { ui: { prefersBorder: false } },
+            },
+          ],
+        },
+      };
     }
-    const html = fs.readFileSync(UI_HTML_PATH, "utf8");
-    sendResponse(mode, {
+
+    if (method === "resources/read") {
+      const uri = typeof params.uri === "string" ? params.uri : "";
+      if (uri !== UI_URI) {
+        return {
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32602, message: `Unknown resource URI: ${uri}` },
+        };
+      }
+      const html = fs.readFileSync(UI_HTML_PATH, "utf8");
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          contents: [
+            {
+              uri: UI_URI,
+              mimeType: "text/html;profile=mcp-app",
+              text: html,
+              _meta: { ui: { prefersBorder: false } },
+            },
+          ],
+        },
+      };
+    }
+
+    return {
       jsonrpc: "2.0",
       id,
-      result: {
-        contents: [
-          {
-            uri: UI_URI,
-            mimeType: "text/html;profile=mcp-app",
-            text: html,
-            _meta: { ui: { prefersBorder: false } },
-          },
-        ],
-      },
-    });
+      error: { code: -32601, message: `Method not found: ${method}` },
+    };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    return {
+      jsonrpc: "2.0",
+      id,
+      error: { code: -32603, message: `Internal error: ${message}` },
+    };
+  }
+}
+
+function dispatchParsedPayload(mode: FramingMode, parsed: unknown): void {
+  if (Array.isArray(parsed)) {
+    const responses = parsed
+      .map((item) => (item && typeof item === "object" ? buildRpcResponse(item as Record<string, unknown>) : { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } }))
+      .filter((r) => r !== null);
+    if (responses.length > 0) sendResponse(mode, responses);
     return;
   }
-
-  sendResponse(mode, {
-    jsonrpc: "2.0",
-    id,
-    error: { code: -32601, message: `Method not found: ${method}` },
-  });
+  if (parsed && typeof parsed === "object") {
+    const resp = buildRpcResponse(parsed as Record<string, unknown>);
+    if (resp) sendResponse(mode, resp);
+  }
 }
 
 let rxBuffer = Buffer.alloc(0);
 
 function drainBuffer(): void {
   while (rxBuffer.length > 0) {
-    // Trim leading CR/LF/spaces between frames
     let offset = 0;
-    while (offset < rxBuffer.length && (rxBuffer[offset] === 0x20 || rxBuffer[offset] === 0x09 || rxBuffer[offset] === 0x0d || rxBuffer[offset] === 0x0a)) {
+    while (
+      offset < rxBuffer.length &&
+      (rxBuffer[offset] === 0x20 || rxBuffer[offset] === 0x09 || rxBuffer[offset] === 0x0d || rxBuffer[offset] === 0x0a)
+    ) {
       offset++;
     }
     if (offset > 0) {
@@ -538,18 +560,21 @@ function drainBuffer(): void {
     }
     if (rxBuffer.length === 0) return;
 
-    // Auto-detect JSON line vs Content-Length header
-    if (rxBuffer[0] === 0x7b /* '{' */) {
+    // Auto-detect JSON line (object `{` or batch array `[`) vs Content-Length header
+    if (rxBuffer[0] === 0x7b /* '{' */ || rxBuffer[0] === 0x5b /* '[' */) {
       const nlIdx = rxBuffer.indexOf(0x0a /* '\n' */);
       if (nlIdx < 0) return;
       const line = rxBuffer.subarray(0, nlIdx).toString("utf8").trim();
       rxBuffer = rxBuffer.subarray(nlIdx + 1);
       if (!line) continue;
+      let parsed: unknown;
       try {
-        handleRpcMessage("newline", JSON.parse(line) as Record<string, unknown>);
+        parsed = JSON.parse(line);
       } catch {
-        // Ignore malformed line
+        sendResponse("newline", { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
+        continue;
       }
+      dispatchParsedPayload("newline", parsed);
       continue;
     }
 
@@ -564,24 +589,25 @@ function drainBuffer(): void {
     const headerText = rxBuffer.subarray(0, sepIdx).toString("utf8");
     const m = headerText.match(/Content-Length:\s*(\d+)/i);
     if (!m) {
-      // Drop corrupted header block
       rxBuffer = rxBuffer.subarray(sepIdx + sepLen);
       continue;
     }
     const contentLen = Number(m[1]);
     const bodyStart = sepIdx + sepLen;
     if (rxBuffer.length < bodyStart + contentLen) {
-      // Wait for remaining UTF-8 bytes
       return;
     }
 
     const bodyText = rxBuffer.subarray(bodyStart, bodyStart + contentLen).toString("utf8");
     rxBuffer = rxBuffer.subarray(bodyStart + contentLen);
+    let parsed: unknown;
     try {
-      handleRpcMessage("content-length", JSON.parse(bodyText) as Record<string, unknown>);
+      parsed = JSON.parse(bodyText);
     } catch {
-      // Ignore malformed JSON body
+      sendResponse("content-length", { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
+      continue;
     }
+    dispatchParsedPayload("content-length", parsed);
   }
 }
 
@@ -590,6 +616,7 @@ process.stdin.on("data", (chunk: Buffer) => {
   drainBuffer();
 });
 process.stdin.on("end", () => {
-  process.exit(0);
+  // Drain any buffered frame and let stdout flush naturally instead of forcing process.exit(0)
+  drainBuffer();
 });
 process.stdin.resume();

@@ -67,6 +67,7 @@ export interface HotspotResult {
 export interface CutSnapshotFileState {
   existed: boolean;
   base64?: string;
+  lineCount?: number;
 }
 
 export interface CutSnapshot {
@@ -74,6 +75,7 @@ export interface CutSnapshot {
   headSha: string | null;
   createdAt: string;
   snapshotFile: string;
+  stagedPatch?: string;
   files: Record<string, CutSnapshotFileState>;
 }
 

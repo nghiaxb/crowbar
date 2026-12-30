@@ -1,9 +1,12 @@
+import fs from "node:fs";
 import path from "node:path";
 import { normalizeSlashes, searchRepoLines } from "./git.ts";
 import type { SweepAuditResult, SweepCategory, SweepHit } from "./types.ts";
 
 export function tokenizeIdentifier(term: string): string[] {
-  const parts = term.trim().split(/[-_.\s/]+/).filter(Boolean);
+  // Normalize "OAuth" prefix so it stays one word ("oauth") instead of splitting into "o" + "auth"
+  const normalized = term.trim().replace(/OAuth/g, "Oauth");
+  const parts = normalized.split(/[-_.\s/]+/).filter(Boolean);
   const tokens: string[] = [];
   for (const part of parts) {
     if (/^[A-Z0-9]+$/.test(part) || /^[a-z0-9]+$/.test(part)) {
@@ -25,11 +28,12 @@ function capitalize(word: string): string {
 }
 
 export function expandIdentifierVariants(term: string): string[] {
-  const tokens = tokenizeIdentifier(term);
-  if (tokens.length === 0) return [];
+  const raw = term.trim();
+  const tokens = tokenizeIdentifier(raw);
+  if (tokens.length === 0) return raw ? [raw] : [];
   if (tokens.length === 1) {
     const t = tokens[0];
-    return [...new Set([t, capitalize(t), t.toUpperCase()])];
+    return [...new Set([t, capitalize(t), t.toUpperCase(), raw])];
   }
   const camel = tokens[0] + tokens.slice(1).map(capitalize).join("");
   const pascal = tokens.map(capitalize).join("");
@@ -37,13 +41,28 @@ export function expandIdentifierVariants(term: string): string[] {
   const scream = snake.toUpperCase();
   const kebab = tokens.join("-");
   const dot = tokens.join(".");
-  return [...new Set([camel, pascal, snake, scream, kebab, dot])];
+  return [...new Set([camel, pascal, snake, scream, kebab, dot, raw])];
+}
+
+function packageJsonPublicText(fullPkgPath: string): string {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(fullPkgPath, "utf8")) as Record<string, unknown>;
+    const chunks: string[] = [];
+    for (const key of ["exports", "bin", "main", "types", "module"]) {
+      if (pkg[key] !== undefined) chunks.push(JSON.stringify(pkg[key]));
+    }
+    return chunks.join("\n");
+  } catch {
+    return "";
+  }
 }
 
 export function classifySweepHit(
   file: string,
   lineText: string,
-  variants: string[]
+  variants: string[],
+  pkgPublicCache?: Map<string, string>,
+  cwd?: string
 ): { category: SweepCategory; reason?: string } {
   const norm = normalizeSlashes(file);
   const base = path.basename(norm).toLowerCase();
@@ -53,29 +72,47 @@ export function classifySweepHit(
   if (/(^|\/)(migrations?|alembic\/versions|prisma\/migrations|drizzle)\//i.test(norm)) {
     return { category: "externalContracts", reason: "database migration" };
   }
-  if (/\.(proto|graphql|gql)$/i.test(norm) || /(^|\/)(openapi|swagger)\.(ya?ml|json)$/i.test(norm) || /(^|\/)schema\.(prisma|sql)$/i.test(norm)) {
+  if (
+    /\.(proto|graphql|gql)$/i.test(norm) ||
+    /(^|\/)(openapi|swagger)\.(ya?ml|json)$/i.test(norm) ||
+    /(^|\/)schema\.(prisma|sql)$/i.test(norm)
+  ) {
     return { category: "externalContracts", reason: "API or DB schema contract" };
   }
   if (/(^|\/)\.env(\.|$)/i.test(norm)) {
     return { category: "externalContracts", reason: "environment variable file" };
   }
-  if (base === "package.json" && /"(exports|bin|main|types)"/.test(lineText)) {
-    return { category: "externalContracts", reason: "package public entrypoint" };
+  if (base === "package.json") {
+    if (/"(exports|bin|main|types)"/.test(lineText)) {
+      return { category: "externalContracts", reason: "package public entrypoint" };
+    }
+    if (cwd) {
+      let pubText = pkgPublicCache?.get(norm);
+      if (pubText === undefined) {
+        pubText = packageJsonPublicText(path.join(cwd, norm));
+        pkgPublicCache?.set(norm, pubText);
+      }
+      if (pubText && variants.some((v) => pubText.includes(v))) {
+        return { category: "externalContracts", reason: "package public entrypoint" };
+      }
+    }
   }
   if (/\b(process\.env|os\.environ|os\.Getenv|env::var|ENV\[|Deno\.env)\b/.test(lineText)) {
     return { category: "externalContracts", reason: "environment variable read" };
   }
   if (kebab) {
     const escapedKebab = kebab.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    if (new RegExp(`(^|[^a-zA-Z0-9])--${escapedKebab}(?![a-zA-Z0-9-])`, "i").test(lineText)) {
+    if (new RegExp(`(?:^|["'\`\\s\\[,=])--${escapedKebab}(?![a-zA-Z0-9-])`, "i").test(lineText)) {
       return { category: "externalContracts", reason: "CLI flag" };
     }
-    if (new RegExp(`(^|[^a-zA-Z0-9])x-${escapedKebab}(?![a-zA-Z0-9-])`, "i").test(lineText)) {
+    // Anchor HTTP headers on quote/whitespace/bracket start so CSS classes like `prefix-x-user-id` are NOT matched
+    if (new RegExp(`(?:^|["'\`\\s\\[,:])x-${escapedKebab}(?![a-zA-Z0-9-])`, "i").test(lineText)) {
       return { category: "externalContracts", reason: "HTTP header" };
     }
   }
 
-  if (/\.(md|mdx|rst|txt|adoc)$/i.test(norm) || /(^|\/)(docs?|memory)\//i.test(norm) || /\.(json|ya?ml|toml|ini)$/i.test(norm)) {
+  // Classify docs/config strictly by non-code extension so source files like `src/memory/store.ts` remain `internal`
+  if (/\.(md|mdx|rst|txt|adoc|json|ya?ml|toml|ini)$/i.test(norm)) {
     return { category: "docsAndConfig" };
   }
 
@@ -86,6 +123,7 @@ export function sweepAudit(opts: { term: string; cwd?: string }): SweepAuditResu
   const cwd = path.resolve(opts.cwd || process.cwd());
   const variants = expandIdentifierVariants(opts.term);
   const rawHits = searchRepoLines(cwd, variants);
+  const pkgPublicCache = new Map<string, string>();
 
   const internal: SweepHit[] = [];
   const docsAndConfig: SweepHit[] = [];
@@ -93,7 +131,7 @@ export function sweepAudit(opts: { term: string; cwd?: string }): SweepAuditResu
 
   for (const h of rawHits) {
     const matchedVariant = variants.find((v) => h.text.includes(v)) || variants[0] || opts.term;
-    const { category, reason } = classifySweepHit(h.file, h.text, variants);
+    const { category, reason } = classifySweepHit(h.file, h.text, variants, pkgPublicCache, cwd);
     const entry: SweepHit = {
       file: h.file,
       line: h.line,

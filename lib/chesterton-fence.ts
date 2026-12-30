@@ -33,7 +33,8 @@ export function chestertonFence(opts: {
   cwd?: string;
 }): FenceResult {
   const cwd = path.resolve(opts.cwd || process.cwd());
-  const limit = Math.max(1, Math.min(20, opts.limit ?? 5));
+  const rawLimit = opts.limit !== undefined && Number.isFinite(opts.limit) ? opts.limit : 5;
+  const limit = Math.max(1, Math.min(20, rawLimit));
   const query = {
     ...(opts.path ? { path: normalizeSlashes(opts.path) } : {}),
     ...(opts.startLine !== undefined ? { startLine: opts.startLine } : {}),

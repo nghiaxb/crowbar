@@ -49,21 +49,37 @@ export function hotspotChurn(opts: {
   cwd?: string;
 } = {}): HotspotResult {
   const baseCwd = path.resolve(opts.cwd || process.cwd());
-  const targetDir = opts.scopePath ? path.resolve(baseCwd, opts.scopePath) : baseCwd;
-  const limitCommits = Math.max(10, Math.min(2000, opts.limitCommits ?? 200));
-  const topN = Math.max(1, Math.min(100, opts.topN ?? 15));
+  const rawTarget = opts.scopePath ? path.resolve(baseCwd, opts.scopePath) : baseCwd;
+  const rawLimit = opts.limitCommits !== undefined && Number.isFinite(opts.limitCommits) ? opts.limitCommits : 200;
+  const rawTop = opts.topN !== undefined && Number.isFinite(opts.topN) ? opts.topN : 15;
+  const limitCommits = Math.max(10, Math.min(2000, rawLimit));
+  const topN = Math.max(1, Math.min(100, rawTop));
   const scopeLabel = opts.scopePath ? normalizeSlashes(opts.scopePath) : ".";
 
-  const deferrals = fs.existsSync(targetDir) ? scanDeferralsInDir(targetDir) : [];
+  if (!fs.existsSync(rawTarget)) {
+    return { scopePath: scopeLabel, commitsAnalyzed: 0, hotspots: [], coChanges: [], deferrals: [] };
+  }
+  const isSingleFile = fs.statSync(rawTarget).isFile();
+  const targetDir = isSingleFile ? path.dirname(rawTarget) : rawTarget;
+  const singleFileName = isSingleFile ? path.basename(rawTarget) : null;
+  const deferrals = isSingleFile ? [] : scanDeferralsInDir(targetDir);
 
-  if (!fs.existsSync(targetDir) || !isGitWorkTree(targetDir)) {
+  if (!isGitWorkTree(targetDir)) {
     return { scopePath: scopeLabel, commitsAnalyzed: 0, hotspots: [], coChanges: [], deferrals };
   }
 
   let rawLog = "";
   const prefix = getGitPrefix(targetDir);
   try {
-    rawLog = gitExec(targetDir, ["log", "-n", String(limitCommits), "--name-only", "--format=COMMIT:%H|%s", "--", "."]);
+    rawLog = gitExec(targetDir, [
+      "log",
+      "-n",
+      String(limitCommits),
+      "--name-only",
+      "--format=COMMIT:%H|%s",
+      "--",
+      singleFileName || ".",
+    ]);
   } catch {
     return { scopePath: scopeLabel, commitsAnalyzed: 0, hotspots: [], coChanges: [], deferrals };
   }
@@ -116,7 +132,7 @@ export function hotspotChurn(opts: {
       commits: set.size,
       fixCommits: fileFixCounts.get(file) || 0,
     }))
-    .filter((h) => h.commits >= 2)
+    .filter((h) => h.commits >= (isSingleFile ? 1 : 2))
     .sort((a, b) => b.commits - a.commits || b.fixCommits - a.fixCommits || a.file.localeCompare(b.file))
     .slice(0, topN);
 

@@ -58,6 +58,7 @@ declare module "node:fs" {
   export interface Stats {
     isFile(): boolean;
     isDirectory(): boolean;
+    isSymbolicLink(): boolean;
     size: number;
     mtimeMs: number;
   }
@@ -68,6 +69,8 @@ declare module "node:fs" {
   }
   function existsSync(path: string): boolean;
   function statSync(path: string): Stats;
+  function lstatSync(path: string): Stats;
+  function utimesSync(path: string, atime: Date | number, mtime: Date | number): void;
   function readFileSync(path: string): Buffer;
   function readFileSync(path: string, encoding: "utf8"): string;
   function writeFileSync(path: string, data: string | Uint8Array, encoding?: "utf8"): void;
@@ -84,6 +87,8 @@ declare module "node:fs" {
   const _default: {
     existsSync: typeof existsSync;
     statSync: typeof statSync;
+    lstatSync: typeof lstatSync;
+    utimesSync: typeof utimesSync;
     readFileSync: typeof readFileSync;
     writeFileSync: typeof writeFileSync;
     appendFileSync: typeof appendFileSync;

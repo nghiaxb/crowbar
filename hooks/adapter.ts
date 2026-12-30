@@ -120,12 +120,6 @@ export function formatPreToolOutput(harness: HarnessName, decision: GuardDecisio
     };
   }
 
-  if (harness === "cursor") {
-    return decision.action === "deny"
-      ? { permission: "deny", user_message: decision.reason || "Blocked by Crowbar Guard" }
-      : { permission: "ask", user_message: decision.reason || "Confirm action" };
-  }
-
   // Claude Code PreToolUse
   return {
     hookSpecificOutput: {

@@ -95,6 +95,7 @@ test("Task 2: expandIdentifierVariants preserves acronyms/digits and sweepAudit 
     "OAUTH2_CLIENT_ID",
     "oauth2-client-id",
     "oauth2.client.id",
+    "oauth2ClientID",
   ]);
   assert.deepEqual(expandIdentifierVariants("HTTPHeaderURL"), [
     "httpHeaderUrl",
@@ -103,6 +104,7 @@ test("Task 2: expandIdentifierVariants preserves acronyms/digits and sweepAudit 
     "HTTP_HEADER_URL",
     "http-header-url",
     "http.header.url",
+    "HTTPHeaderURL",
   ]);
 
   const fx = makeTempDir();
@@ -739,4 +741,259 @@ test("Task 6: bundled subagents, contracts/pry/ship skills, and README hand-off 
   assert.match(readme, /\/crowbar:pry/);
   assert.match(readme, /\/crowbar:ship/);
   assert.match(readme, /contracts.*grill|pry.*review|review.*ship/s);
+});
+
+test("Review Regression A: sweepAudit keeps exact input casing/OAuth, classifies src/memory/*.ts as internal, nested package.json exports as contract, and ignores prefix-x-*", () => {
+  const vars = expandIdentifierVariants("oauth2ClientID");
+  assert.ok(vars.includes("oauth2ClientID"), "must preserve caller's exact input term");
+  const oauthVars = expandIdentifierVariants("OAuthToken");
+  assert.ok(oauthVars.includes("oauth_token"), `Expected oauth_token in ${JSON.stringify(oauthVars)}`);
+
+  const fx = makeTempDir();
+  try {
+    fs.mkdirSync(path.join(fx.dir, "src", "memory"), { recursive: true });
+    fs.writeFileSync(path.join(fx.dir, "src", "memory", "store.ts"), "export const oauth2ClientID = 'abc';\nconst cls = 'prefix-x-user-id';\n");
+    fs.writeFileSync(
+      path.join(fx.dir, "package.json"),
+      JSON.stringify({ name: "pkg", exports: { "./legacy": "./dist/user-id.js" } }, null, 2) + "\n"
+    );
+
+    const r1 = sweepAudit({ term: "oauth2ClientID", cwd: fx.dir });
+    assert.equal(r1.totalHits, 1);
+    assert.equal(r1.internal.length, 1);
+
+    const r2 = sweepAudit({ term: "userId", cwd: fx.dir });
+    assert.deepEqual(r2.internal.map((h) => h.file), ["src/memory/store.ts"]);
+    assert.deepEqual(r2.externalContracts.map((h) => h.file), ["package.json"]);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test("Review Regression B: cut-gate unstages git add / git mv on rollback, runs checkCommand in subfolder cwd, measures cut delta only, and cleans stale snapshots", () => {
+  const fx = makeTempDir();
+  try {
+    const home = path.join(fx.dir, "home");
+    const repo = path.join(fx.dir, "repo");
+    fs.mkdirSync(path.join(repo, "sub"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "root.ts"), "export const r = 1;\n");
+    fs.writeFileSync(path.join(repo, "sub", "a.ts"), "export const a = 1;\nexport const dead = 2;\n");
+
+    execFileSync("git", ["init", "-q"], { cwd: repo });
+    execFileSync("git", ["add", "-A"], { cwd: repo });
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@e.com", "commit", "-qm", "init"], { cwd: repo });
+
+    // Pre-existing dirty lines in root.ts
+    fs.writeFileSync(path.join(repo, "root.ts"), "export const r = 1;\n// d1\n// d2\n// d3\n");
+
+    // 1. Staged file + git mv rolled back cleanly
+    snapshotCut({ cwd: repo, homeDir: home, env: {} });
+    fs.writeFileSync(path.join(repo, "sub", "staged.ts"), "export const s = 1;\n");
+    execFileSync("git", ["add", "sub/staged.ts"], { cwd: repo });
+    execFileSync("git", ["mv", "sub/a.ts", "sub/renamed.ts"], { cwd: repo });
+
+    const failMv = verifyCut({
+      checkCommand: `${JSON.stringify(process.execPath)} -e "process.exit(1)"`,
+      cwd: path.join(repo, "sub"),
+      homeDir: home,
+      env: {},
+    });
+    assert.equal(failMv.reverted, true);
+    const statusAfter = execFileSync("git", ["status", "--short"], { cwd: repo, encoding: "utf8" }).trim();
+    assert.equal(statusAfter, "M root.ts");
+
+    // 2. Subfolder cwd + netStat measures ONLY the cut delta (-1 line in sub/a.ts, not +3 in root.ts)
+    snapshotCut({ cwd: path.join(repo, "sub"), homeDir: home, env: {} });
+    fs.writeFileSync(path.join(repo, "sub", "a.ts"), "export const a = 1;\n");
+    const passSub = verifyCut({
+      checkCommand: `${JSON.stringify(process.execPath)} -e "console.log(process.cwd())"`,
+      cwd: path.join(repo, "sub"),
+      homeDir: home,
+      env: {},
+    });
+    assert.equal(passSub.passed, true);
+    assert.ok(passSub.outputTail.endsWith(path.join("repo", "sub")));
+    assert.match(passSub.netStat, /1 file\(s\) changed.*-1/);
+
+    // 3. Stale snapshot unlinked when HEAD advances
+    const snap = snapshotCut({ cwd: repo, homeDir: home, env: {} });
+    execFileSync("git", ["add", "sub/a.ts"], { cwd: repo });
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@e.com", "commit", "-qm", "advance"], { cwd: repo });
+    const staleRes = verifyCut({
+      checkCommand: `${JSON.stringify(process.execPath)} -e "process.exit(1)"`,
+      cwd: repo,
+      homeDir: home,
+      env: {},
+    });
+    assert.equal(staleRes.reverted, false);
+    assert.equal(fs.existsSync(snap.snapshotFile), false);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test("Review Regression C: guards ignore non-test command failures, match Windows path casing, keep SessionStart anchor when guards=off, prune 7-day sessions, and sanitize NaN hotspot limits", () => {
+  const fx = makeTempDir();
+  try {
+    const home = path.join(fx.dir, "home");
+    const repo = path.join(fx.dir, "repo");
+    fs.mkdirSync(path.join(repo, "migrations"), { recursive: true });
+    fs.mkdirSync(path.join(repo, ".crowbar"), { recursive: true });
+    fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "migrations", "001_init.sql"), "CREATE TABLE t (id INT);\n");
+    fs.writeFileSync(path.join(repo, ".crowbar", "contracts.md"), "- Price: integer cents\n");
+    fs.writeFileSync(path.join(repo, "src", "f.ts"), "export const f = 1;\n");
+
+    execFileSync("git", ["init", "-q"], { cwd: repo });
+    execFileSync("git", ["add", "-A"], { cwd: repo });
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@e.com", "commit", "-qm", "c1"], { cwd: repo });
+    fs.writeFileSync(path.join(repo, "src", "f.ts"), "export const f = 2;\n");
+    execFileSync("git", ["add", "-A"], { cwd: repo });
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@e.com", "commit", "-qm", "fix: c2"], { cwd: repo });
+
+    // 1. Non-test failing commands do NOT trip Circuit Breaker
+    const opts = { homeDir: home, env: {} };
+    for (let i = 0; i < 3; i++) {
+      recordPostToolAndCheckSpiral(
+        { harness: "claude", event: "PostToolUse", cwd: repo, sessionId: "s-nt", toolName: "Edit", targetFile: "src/f.ts" },
+        opts
+      );
+    }
+    assert.equal(
+      recordPostToolAndCheckSpiral(
+        { harness: "claude", event: "PostToolUseFailure", cwd: repo, sessionId: "s-nt", toolName: "Bash", commandLine: "rg nonexistent", failed: true },
+        opts
+      ).tripped,
+      false
+    );
+    assert.equal(
+      recordPostToolAndCheckSpiral(
+        { harness: "claude", event: "PostToolUseFailure", cwd: repo, sessionId: "s-nt", toolName: "Bash", commandLine: "git diff --exit-code", failed: true },
+        opts
+      ).tripped,
+      false
+    );
+
+    // 2. Windows case-insensitive committed migration check
+    if (process.platform === "win32") {
+      const dec = evaluatePreToolGuard(
+        { harness: "claude", event: "PreToolUse", cwd: repo, sessionId: "s-win", toolName: "Edit", targetFile: "Migrations/001_init.sql" },
+        opts
+      );
+      assert.equal(dec.action, "ask");
+    }
+
+    // 3. CROWBAR_GUARDS=off still injects <crowbar-anchor> on Antigravity SessionStart & prunes >7d sessions
+    const sessionsDir = path.join(home, ".crowbar", "sessions");
+    fs.mkdirSync(sessionsDir, { recursive: true });
+    const oldSession = path.join(sessionsDir, "stale-old.json");
+    fs.writeFileSync(oldSession, "{}");
+    const eightDaysAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
+    fs.utimesSync(oldSession, eightDaysAgo, eightDaysAgo);
+
+    const runHookPath = path.resolve("hooks", "run-hook.ts");
+    const startOut = JSON.parse(
+      execFileSync(
+        process.execPath,
+        ["--no-warnings", "--experimental-strip-types", runHookPath, "SessionStart", "--harness=antigravity"],
+        {
+          cwd: repo,
+          env: { ...process.env, HOME: home, USERPROFILE: home, CROWBAR_DATA_DIR: path.join(home, ".crowbar"), CROWBAR_GUARDS: "off" },
+          encoding: "utf8",
+          input: JSON.stringify({ conversationId: "c1", cwd: repo, hookEventName: "SessionStart" }),
+        }
+      )
+    );
+    assert.ok(Array.isArray(startOut.injectSteps));
+    assert.match(startOut.injectSteps[0].systemMessage.systemMessage, /<crowbar-anchor>/);
+    assert.equal(fs.existsSync(oldSession), false);
+
+    // 4. hotspotChurn & chestertonFence handle NaN limits and single-file scopePath
+    const hsNan = hotspotChurn({ limitCommits: Number.NaN, scopePath: "src/f.ts", cwd: repo });
+    assert.equal(hsNan.commitsAnalyzed, 2);
+    assert.equal(hsNan.hotspots.length, 1);
+    const cfNan = chestertonFence({ path: "src/f.ts", limit: Number.NaN, cwd: repo });
+    assert.equal(cfNan.commits.length, 2);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test("Review Regression D: MCP server handles batch arrays, missing UI errors without hanging, accurate record_batch count, and UI cwd/URI encoding", async () => {
+  const serverPath = path.resolve("mcp", "crowbar-server.ts");
+  const fx = makeTempDir();
+  try {
+    const serverStartDir = path.join(fx.dir, "server-cwd");
+    const targetRepo = path.join(fx.dir, "target-repo");
+    fs.mkdirSync(serverStartDir, { recursive: true });
+    fs.mkdirSync(path.join(targetRepo, ".git"), { recursive: true });
+
+    const lines = await new Promise<string[]>((resolve, reject) => {
+      const child = spawn(
+        process.execPath,
+        ["--no-warnings", "--experimental-strip-types", serverPath, `--data-dir=${path.join(fx.dir, ".cb")}`],
+        { cwd: serverStartDir, stdio: ["pipe", "pipe", "pipe"] }
+      );
+      let out = "";
+      child.stdout.on("data", (c: Buffer) => {
+        out += c.toString("utf8");
+        const arr = out.split(/\r?\n/).filter(Boolean);
+        if (arr.length >= 3) {
+          child.on("close", () => resolve(arr));
+          child.stdin.end();
+        }
+      });
+      child.on("error", reject);
+
+      // 1. JSON-RPC batch array does not stall drainBuffer
+      child.stdin.write(JSON.stringify([{ jsonrpc: "2.0", id: 10, method: "ping" }]) + "\n");
+      // 2. crowbar_ui_grill accepts explicit `cwd` different from serverStartDir
+      child.stdin.write(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 11,
+          method: "tools/call",
+          params: {
+            name: "crowbar_ui_grill",
+            arguments: { title: "T", cwd: targetRepo, questions: [{ id: "1", title: "Q", prompt: "P", recommended: "Yes" }] },
+          },
+        }) + "\n"
+      );
+      // 3. record_batch counts only valid items
+      child.stdin.write(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 12,
+          method: "tools/call",
+          params: {
+            name: "crowbar_ledger",
+            arguments: {
+              action: "record_batch",
+              cwd: targetRepo,
+              decisions: [
+                { topic: "Valid", decision: "Use cents" },
+                { topic: "", decision: "" },
+              ],
+            },
+          },
+        }) + "\n"
+      );
+    });
+
+    const batchResp = JSON.parse(lines[0]);
+    assert.ok(Array.isArray(batchResp) || batchResp.result || batchResp.error);
+
+    const grillResp = JSON.parse(lines[1]);
+    assert.equal(grillResp.result.structuredContent.workspaceRoot, targetRepo);
+
+    const batchLedgerResp = JSON.parse(lines[2]);
+    assert.match(batchLedgerResp.result.content[0].text, /Recorded 1 settled decision/);
+
+    const uiHtml = fs.readFileSync(path.resolve("mcp", "ui", "crowbar-app.html"), "utf8");
+    assert.match(uiHtml, /ev\.source\s*!==\s*window\.parent/);
+    assert.match(uiHtml, /encodeURIComponent/);
+    assert.match(uiHtml, /cwd:\s*state\.data\s*&&\s*state\.data\.workspaceRoot/);
+  } finally {
+    fx.cleanup();
+  }
 });

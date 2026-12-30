@@ -96,7 +96,13 @@ export function isTrackedInHead(cwd: string, filePath: string): boolean {
   if (!rel || rel.startsWith("..")) return false;
   try {
     const out = gitExec(cwd, ["ls-tree", "--name-only", "HEAD", "--", rel]).trim();
-    return out.length > 0;
+    if (out.length > 0) return true;
+    if (process.platform === "win32") {
+      const targetLower = rel.toLowerCase();
+      const all = gitExec(cwd, ["ls-tree", "-r", "--name-only", "HEAD"]);
+      return all.split(/\r?\n/).some((line) => normalizeSlashes(line.trim()).toLowerCase() === targetLower);
+    }
+    return false;
   } catch {
     return false;
   }

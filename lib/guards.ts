@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { LOCKFILES, isTrackedInHead, normalizeSlashes } from "./git.ts";
-import { findProjectRoot, getSessionFilePath } from "./paths.ts";
+import { findProjectRoot, getSessionFilePath, resolveDataDir } from "./paths.ts";
 import type { GuardDecision, NormalizedHookEvent, SessionSpiralState } from "./types.ts";
 
 export interface GuardOpts {
@@ -187,13 +187,14 @@ export function recordPostToolAndCheckSpiral(
   if (CMD_TOOLS.has(tool)) {
     const cmd = input.commandLine || "";
     const isCheck = CHECK_CMD_RE.test(cmd);
+    if (!isCheck) {
+      return { tripped: false };
+    }
     if (!input.failed) {
-      if (isCheck) {
-        state.editsSinceGreen = {};
-        state.consecutiveTestFailures = 0;
-        state.pendingAntigravityNotice = null;
-        writeSessionState(sessFile, state);
-      }
+      state.editsSinceGreen = {};
+      state.consecutiveTestFailures = 0;
+      state.pendingAntigravityNotice = null;
+      writeSessionState(sessFile, state);
       return { tripped: false };
     }
 
@@ -245,4 +246,26 @@ export function consumePendingSpiralNotice(opts: GuardOpts = {}): string | null 
   state.pendingAntigravityNotice = null;
   writeSessionState(sessFile, state);
   return msg;
+}
+
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function pruneStaleSessions(opts: GuardOpts = {}): void {
+  const sessionsDir = path.join(resolveDataDir(opts.env, opts.homeDir), "sessions");
+  if (!fs.existsSync(sessionsDir)) return;
+  const cutoff = Date.now() - SEVEN_DAYS_MS;
+  try {
+    for (const name of fs.readdirSync(sessionsDir)) {
+      if (!name.endsWith(".json")) continue;
+      const full = path.join(sessionsDir, name);
+      try {
+        const st = fs.statSync(full);
+        if (st.mtimeMs < cutoff) fs.unlinkSync(full);
+      } catch {
+        // Ignore concurrent unlink races
+      }
+    }
+  } catch {
+    // Ignore unreadable directory
+  }
 }

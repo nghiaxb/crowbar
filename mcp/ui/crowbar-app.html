@@ -213,13 +213,25 @@
         return "";
       }
 
+      function encodeFilePathSegments(p) {
+        return String(p || "")
+          .replace(/\\/g, "/")
+          .split("/")
+          .map(function (seg) {
+            if (!seg || /^[A-Za-z]:$/.test(seg)) return seg;
+            return encodeURIComponent(seg);
+          })
+          .join("/");
+      }
+
       async function openFileInPane(file, line, workspaceRoot) {
-        const clean = String(file || "").replace(/\\/g, "/");
-        const abs = /^[A-Za-z]:\//.test(clean)
-          ? "/" + clean
+        const clean = encodeFilePathSegments(file);
+        const rootClean = workspaceRoot ? encodeFilePathSegments(workspaceRoot).replace(/^\//, "") : "";
+        const abs = /^\/?[A-Za-z]:\//.test(clean)
+          ? "/" + clean.replace(/^\//, "")
           : clean.startsWith("/")
           ? clean
-          : (workspaceRoot ? "/" + String(workspaceRoot).replace(/\\/g, "/").replace(/^\//, "") + "/" + clean : "/" + clean);
+          : (rootClean ? "/" + rootClean + "/" + clean : "/" + clean);
         const uri = "file://" + abs + (line ? "#L" + line : "");
         try {
           const res = await rpcRequest("com.google.antigravity/toggle-aux-pane", { tabType: "fileView", uri });
@@ -235,27 +247,35 @@
       }
 
       async function deliverUserReply(text, label) {
-        if (hostCaps && hostCaps.message) {
-          await rpcRequest("ui/message", {
-            role: "user",
-            content: [{ type: "text", text }],
-          });
-          state.toast = "Sent to conversation.";
-          render();
-          return;
+        try {
+          if (hostCaps && hostCaps.message) {
+            await rpcRequest("ui/message", {
+              role: "user",
+              content: [{ type: "text", text }],
+            });
+            state.toast = (state.toast ? state.toast + " · " : "") + "Sent to conversation.";
+            render();
+            return;
+          }
+          if (hostCaps && hostCaps.updateModelContext) {
+            await rpcRequest("ui/update-model-context", {
+              content: [{ type: "text", text, _meta: { "com.google.antigravity/ui": { label: label || "Crowbar selection" } } }],
+            });
+            state.toast = (state.toast ? state.toast + " · " : "") + "Attached to your next message.";
+            render();
+            return;
+          }
+        } catch (_err) {
+          // Fall back to clipboard if host RPC fails
         }
-        if (hostCaps && hostCaps.updateModelContext) {
-          await rpcRequest("ui/update-model-context", {
-            content: [{ type: "text", text, _meta: { "com.google.antigravity/ui": { label: label || "Crowbar selection" } } }],
-          });
-          state.toast = "Attached to your next message.";
-          render();
-          return;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+          }
+          state.toast = "Copied reply to clipboard.";
+        } catch (_clipErr) {
+          state.toast = "Unable to send reply automatically — copy your choices above.";
         }
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          await navigator.clipboard.writeText(text);
-        }
-        state.toast = "Copied reply to clipboard.";
         render();
       }
 
@@ -377,6 +397,7 @@
         const acceptBtn = document.getElementById("btn-accept-all");
         if (acceptBtn && state.data && Array.isArray(state.data.questions)) {
           acceptBtn.onclick = function () {
+            state.notes = {};
             state.data.questions.forEach(function (q) {
               if (q.recommended) state.selections[q.id] = q.recommended;
             });
@@ -413,11 +434,21 @@
               decisions.push({ topic: q.title, category: q.tag || "PLAN", decision: chosen, reason: q.reason || "user selected" });
               lines.push((i + 1) + ". [" + (q.tag || "PLAN") + "] " + q.title + ": " + chosen);
             });
+            state.toast = "";
             try {
               if (hostCaps && hostCaps.serverTools) {
-                await rpcRequest("tools/call", { name: "crowbar_ledger", arguments: { action: "record_batch", decisions } });
+                await rpcRequest("tools/call", {
+                  name: "crowbar_ledger",
+                  arguments: {
+                    action: "record_batch",
+                    cwd: state.data && state.data.workspaceRoot,
+                    decisions,
+                  },
+                });
               }
-            } catch (_e) {}
+            } catch (_e) {
+              state.toast = "Ledger save warning";
+            }
             await deliverUserReply(lines.join("\n"), "Crowbar Grill Decisions");
           };
         }
@@ -458,6 +489,7 @@
       }
 
       window.addEventListener("message", function (ev) {
+        if (window.parent && window.parent !== window && ev.source !== window.parent) return;
         const msg = ev.data;
         if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0") return;
 
@@ -496,7 +528,8 @@
         }
       });
 
-      if (typeof ResizeObserver !== "undefined") {
+      function startResizeObserver() {
+        if (typeof ResizeObserver === "undefined") return;
         const ro = new ResizeObserver(function () {
           const el = document.getElementById("app");
           if (el) {
@@ -522,9 +555,11 @@
             applyHostContext(res.hostContext);
           }
           rpcNotify("ui/notifications/initialized", {});
+          startResizeObserver();
         })
         .catch(function () {
           rpcNotify("ui/notifications/initialized", {});
+          startResizeObserver();
         });
     })();
   </script>

@@ -1,9 +1,16 @@
-// Persistent state for Crowbar's always-on rules and mechanical guards hooks.
-// Stored outside any repo at ~/.crowbar/state.json (or CROWBAR_DATA_DIR / CLAUDE_PLUGIN_DATA / PLUGIN_DATA);
+// Persistent toggle state for Crowbar's always-on rules and mechanical guards.
+// Toggle preferences live at <home>/.crowbar/state.json (ephemeral session/ledger data uses resolveDataDir);
 // precedence: ENV > project override > global setting > "on"
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+
+function resolveHomeDir(env = process.env) {
+  if (process.platform === "win32") {
+    return (env && (env.USERPROFILE || env.HOME)) || os.homedir();
+  }
+  return (env && env.HOME) || os.homedir();
+}
 
 const MODES = new Set(["on", "main", "off"]);
 const GUARD_MODES = new Set(["on", "off"]);
@@ -86,7 +93,7 @@ function writeState(data, homeDir = os.homedir()) {
   fs.writeFileSync(file, JSON.stringify(clean, null, 2) + "\n", "utf8");
 }
 
-function resolveMode({ cwd = process.cwd(), env = process.env, homeDir = os.homedir() } = {}) {
+function resolveMode({ cwd = process.cwd(), env = process.env, homeDir = resolveHomeDir(env) } = {}) {
   const { data, exists, warning } = readState(homeDir);
   const file = stateFilePath(homeDir);
   const key = projectKey(cwd);
@@ -205,4 +212,4 @@ function setGuards(guards, { project = false, cwd = process.cwd(), homeDir = os.
   writeState(next, homeDir);
 }
 
-module.exports = { resolveMode, setMode, setGuards, projectRoot, projectKey };
+module.exports = { resolveMode, setMode, setGuards, projectRoot, projectKey, resolveHomeDir };

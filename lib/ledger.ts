@@ -1,22 +1,20 @@
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { scanDeferralsInDir } from "./hotspot-churn.ts";
 import { findProjectRoot, getLedgerFilePath } from "./paths.ts";
 import type { DecisionRecord, DeferralHit, LedgerState } from "./types.ts";
 
-const MAX_ANCHOR_CHARS = 1500;
+const requireCjs = createRequire(import.meta.url);
+const anchorHelper = requireCjs("../hooks/anchor.js") as {
+  readContractsExcerpt: (root: string, maxChars?: number) => string | null;
+  readFreshDecisions: (file: string, nowMs?: number) => DecisionRecord[];
+  buildCompactAnchor: (opts?: { cwd?: string; env?: NodeJS.ProcessEnv; homeDir?: string }) => string | null;
+};
 
 function readRawLedger(file: string, projectRoot: string): LedgerState {
-  if (!fs.existsSync(file)) {
-    return { projectRoot, decisions: [] };
-  }
-  try {
-    const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<LedgerState>;
-    const decisions = Array.isArray(parsed.decisions) ? parsed.decisions : [];
-    return { projectRoot, decisions };
-  } catch {
-    return { projectRoot, decisions: [] };
-  }
+  const decisions = anchorHelper.readFreshDecisions(file);
+  return { projectRoot, decisions };
 }
 
 function writeRawLedger(file: string, state: LedgerState): void {
@@ -25,23 +23,7 @@ function writeRawLedger(file: string, state: LedgerState): void {
 }
 
 export function readContractsExcerpt(projectRoot: string, maxChars = 700): string | null {
-  const candidates = [
-    path.join(projectRoot, ".crowbar", "contracts.md"),
-    path.join(projectRoot, "docs", "CONTRACTS.md"),
-    path.join(projectRoot, "CONTRACTS.md"),
-  ];
-  for (const candidate of candidates) {
-    if (fs.existsSync(candidate)) {
-      try {
-        const raw = fs.readFileSync(candidate, "utf8").trim();
-        if (!raw) continue;
-        return raw.length > maxChars ? raw.slice(0, maxChars) + "\n..." : raw;
-      } catch {
-        // Ignore unreadable candidate
-      }
-    }
-  }
-  return null;
+  return anchorHelper.readContractsExcerpt(projectRoot, maxChars);
 }
 
 export function recordDecision(opts: {
@@ -71,7 +53,6 @@ export function recordDecision(opts: {
   } else {
     state.decisions.push(entry);
   }
-  // Cap to most recent 25 active decisions so ledger never bloats
   if (state.decisions.length > 25) {
     state.decisions = state.decisions.slice(state.decisions.length - 25);
   }
@@ -99,7 +80,7 @@ export function getLedger(opts: {
   const state = readRawLedger(file, projectRoot);
   return {
     ...state,
-    contractsExcerpt: readContractsExcerpt(projectRoot),
+    contractsExcerpt: anchorHelper.readContractsExcerpt(projectRoot),
   };
 }
 
@@ -108,28 +89,7 @@ export function buildCompactAnchor(opts: {
   env?: NodeJS.ProcessEnv;
   homeDir?: string;
 } = {}): string | null {
-  const { decisions, contractsExcerpt } = getLedger(opts);
-  if (decisions.length === 0 && !contractsExcerpt) return null;
-
-  const lines: string[] = ["<crowbar-anchor>", "Active settled decisions and data contracts (preserved across compaction):"];
-  if (decisions.length > 0) {
-    lines.push("## Settled Decisions");
-    for (const d of decisions.slice(-10)) {
-      lines.push(`- [${d.category}] ${d.topic}: ${d.decision} (${d.reason})`);
-    }
-  }
-  if (contractsExcerpt) {
-    lines.push("## Data & External Contracts");
-    lines.push(contractsExcerpt);
-  }
-  lines.push("</crowbar-anchor>");
-
-  let joined = lines.join("\n");
-  if (joined.length > MAX_ANCHOR_CHARS) {
-    const budget = MAX_ANCHOR_CHARS - "\n...\n</crowbar-anchor>".length;
-    joined = joined.slice(0, budget) + "\n...\n</crowbar-anchor>";
-  }
-  return joined;
+  return anchorHelper.buildCompactAnchor(opts);
 }
 
 export function auditDeferrals(opts: { cwd?: string } = {}): DeferralHit[] {

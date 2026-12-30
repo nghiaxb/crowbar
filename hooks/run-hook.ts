@@ -1,9 +1,13 @@
 // Unified cross-harness mechanical hook runner for Crowbar.
 // Usage: node --no-warnings --experimental-strip-types hooks/run-hook.ts <Event> [--harness=claude|antigravity|cursor]
-import os from "node:os";
 import { createRequire } from "node:module";
-import { consumePendingSpiralNotice, evaluatePreToolGuard, recordPostToolAndCheckSpiral } from "../lib/guards.ts";
-import { buildCompactAnchor } from "../lib/ledger.ts";
+import {
+  consumePendingSpiralNotice,
+  evaluatePreToolGuard,
+  pruneStaleSessions,
+  recordPostToolAndCheckSpiral,
+} from "../lib/guards.ts";
+import { buildCompactAnchor, clearLedger } from "../lib/ledger.ts";
 import {
   detectHarness,
   formatPostToolOutput,
@@ -15,11 +19,12 @@ import {
 import { readHookStdin } from "./stdin.ts";
 
 const requireCjs = createRequire(import.meta.url);
-const { resolveMode } = requireCjs("./state.js") as {
+const { resolveMode, resolveHomeDir } = requireCjs("./state.js") as {
   resolveMode: (opts?: { cwd?: string; env?: NodeJS.ProcessEnv; homeDir?: string }) => {
     mode: string;
     guards: string;
   };
+  resolveHomeDir: (env?: NodeJS.ProcessEnv) => string;
 };
 
 async function main(): Promise<void> {
@@ -28,10 +33,25 @@ async function main(): Promise<void> {
   const payload = await readHookStdin();
   const harness = detectHarness(argv, process.env, payload);
   const input = normalizeHookInput(harness, cliEvent, payload, process.cwd());
-  const homeDir = process.env.HOME || process.env.USERPROFILE || os.homedir();
+  const homeDir = resolveHomeDir(process.env);
   const modeInfo = resolveMode({ cwd: input.cwd, env: process.env, homeDir });
 
-  // Respect `/crowbar:mode guards off` or `CROWBAR_GUARDS=off`
+  // SessionStart runs before guards check so `CROWBAR_GUARDS=off` never strips `<crowbar-anchor>`
+  if (cliEvent === "SessionStart" || cliEvent === "sessionStart") {
+    pruneStaleSessions({ cwd: input.cwd, env: process.env, homeDir });
+    if (input.source === "clear") {
+      clearLedger({ cwd: input.cwd, env: process.env, homeDir });
+    }
+    if (modeInfo.mode === "off") {
+      process.stdout.write("{}\n");
+      return;
+    }
+    const anchor = buildCompactAnchor({ cwd: input.cwd, env: process.env, homeDir });
+    process.stdout.write(JSON.stringify(formatSessionAnchorOutput(harness, anchor)) + "\n");
+    return;
+  }
+
+  // Respect `/crowbar:mode guards off` or `CROWBAR_GUARDS=off` for mechanical guards
   if (modeInfo.guards === "off") {
     process.stdout.write("{}\n");
     return;
@@ -62,24 +82,6 @@ async function main(): Promise<void> {
       homeDir,
     });
     process.stdout.write(JSON.stringify(formatPreInvocationOutput(harness, pending)) + "\n");
-    return;
-  }
-
-  if (cliEvent === "SessionStart" || cliEvent === "sessionStart") {
-    // On Antigravity & Cursor, core rules come from rules/crowbar.md / .cursor/rules/crowbar.mdc;
-    // inject only the active settled-decisions/contracts anchor if present.
-    if (modeInfo.mode === "off") {
-      process.stdout.write("{}\n");
-      return;
-    }
-    const anchor = buildCompactAnchor({ cwd: input.cwd, env: process.env, homeDir });
-    process.stdout.write(JSON.stringify(formatSessionAnchorOutput(harness, anchor)) + "\n");
-    return;
-  }
-
-  if (cliEvent === "PreCompact") {
-    // Ledger & contracts already live on disk; return clean empty object.
-    process.stdout.write("{}\n");
     return;
   }
 

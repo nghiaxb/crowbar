@@ -14,7 +14,7 @@ Check or change whether Crowbar injects its always-on rules automatically and wh
 - `main`: inject rules at `SessionStart` only; skip subagents.
 - `off`: disable always-on injection; `SessionStart` still shows a status banner so you know it is off.
 - `reset`: remove the stored rules override (use with `--project` to clear only the current repo's override).
-- `guards <on|off|reset>`: enable, disable, or reset mechanical lifecycle guards across Claude Code, Antigravity, and Cursor (or set `CROWBAR_GUARDS=on|off`).
+- `guards <on|off|reset>`: enable, disable, or reset mechanical lifecycle guards on Claude Code and Antigravity (or set `CROWBAR_GUARDS=on|off`).
 
 ## Run
 
@@ -25,7 +25,7 @@ Check or change whether Crowbar injects its always-on rules automatically and wh
 
 ## Other agents
 
-Always-on rules injection via `hooks/inject-rules.js` applies to Claude Code; mechanical `guards` in `hooks/mode.js` apply across Claude Code, Antigravity (`hooks.json`), and Cursor (`hooks/cursor-hooks.json`). Tell the user where always-on rules are toggled on other agents when asked:
+Always-on rules injection via `hooks/inject-rules.js` applies to Claude Code; mechanical `guards` in `hooks/mode.js` apply to Claude Code and Antigravity (`hooks.json`, while Cursor `hooks/cursor-hooks.json` provides `sessionStart` anchor and observational edit tracking). Tell the user where always-on rules are toggled on other agents when asked:
 
 - **Antigravity**: `agy plugin disable crowbar` or `enable crowbar`, which turns the plugin's rules, hooks, MCP tools, and skills off or on together.
 - **Cursor**: `alwaysApply` in `.cursor/rules/crowbar.mdc`.
