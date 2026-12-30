@@ -8,10 +8,12 @@ const { projectRoot, projectKey, resolveHomeDir } = require("./state");
 
 const MAX_ANCHOR_CHARS = 1500;
 const DECISION_TTL_MS = 24 * 60 * 60 * 1000;
+const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 
 function resolveDataDir(env = process.env, homeDir = resolveHomeDir(env)) {
-  const candidate = env && (env.CROWBAR_DATA_DIR || env.CLAUDE_PLUGIN_DATA || env.PLUGIN_DATA);
-  return candidate && candidate.trim() ? path.resolve(candidate.trim()) : path.join(homeDir, ".crowbar");
+  // Kept in step with resolveDataDir in lib/paths.ts, which says why the host's plugin data folder is not used.
+  const custom = env && env.CROWBAR_DATA_DIR && env.CROWBAR_DATA_DIR.trim();
+  return custom ? path.resolve(custom) : path.join(homeDir, ".crowbar");
 }
 
 function getLedgerPath({ cwd = process.cwd(), env = process.env, homeDir = resolveHomeDir(env) } = {}) {
@@ -79,4 +81,32 @@ function buildCompactAnchor({ cwd = process.cwd(), env = process.env, homeDir = 
   return joined;
 }
 
-module.exports = { resolveDataDir, getLedgerPath, readContractsExcerpt, readFreshDecisions, buildCompactAnchor };
+function clearDecisions(opts = {}) {
+  fs.rmSync(getLedgerPath(opts), { force: true });
+}
+
+// Drops session counters, cut snapshots and cut backups that nobody touched for a week.
+function pruneStale({ env = process.env, homeDir = resolveHomeDir(env) } = {}) {
+  for (const kind of ["sessions", "cuts", "cut-backups"]) {
+    const folder = path.join(resolveDataDir(env, homeDir), kind);
+    if (!fs.existsSync(folder)) continue;
+    for (const name of fs.readdirSync(folder)) {
+      const full = path.join(folder, name);
+      try {
+        if (Date.now() - fs.statSync(full).mtimeMs > KEEP_MS) fs.rmSync(full, { recursive: true, force: true });
+      } catch {
+        // Another session removed it first.
+      }
+    }
+  }
+}
+
+module.exports = {
+  resolveDataDir,
+  getLedgerPath,
+  readContractsExcerpt,
+  readFreshDecisions,
+  buildCompactAnchor,
+  clearDecisions,
+  pruneStale,
+};

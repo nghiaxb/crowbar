@@ -3,12 +3,12 @@
   "hooks": {
     "sessionStart": [
       {
-        "command": "node --no-warnings --experimental-strip-types \"./hooks/run-hook.ts\" sessionStart --harness=cursor"
+        "command": "node \"./hooks/run-hook.js\" sessionStart --harness=cursor"
       }
     ],
     "afterFileEdit": [
       {
-        "command": "node --no-warnings --experimental-strip-types \"./hooks/run-hook.ts\" afterFileEdit --harness=cursor"
+        "command": "node \"./hooks/run-hook.js\" afterFileEdit --harness=cursor"
       }
     ]
   }

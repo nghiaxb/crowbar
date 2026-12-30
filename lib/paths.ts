@@ -3,12 +3,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+// Hooks, the MCP server and the CLI must read the same files. The hosts give their plugin data folder only to the
+// first two, so it is not used: a decision recorded through the CLI would never reach the hook.
 export function resolveDataDir(env: NodeJS.ProcessEnv = process.env, homeDir: string = os.homedir()): string {
-  const candidate = env.CROWBAR_DATA_DIR || env.CLAUDE_PLUGIN_DATA || env.PLUGIN_DATA;
-  if (candidate && candidate.trim()) {
-    return path.resolve(candidate.trim());
-  }
-  return path.join(homeDir, ".crowbar");
+  const custom = env.CROWBAR_DATA_DIR?.trim();
+  return custom ? path.resolve(custom) : path.join(homeDir, ".crowbar");
 }
 
 export function findProjectRoot(cwd: string = process.cwd()): string {
@@ -51,12 +50,13 @@ export function getLedgerFilePath(opts: {
   return path.join(dataDir, "ledgers", `${projHash}.json`);
 }
 
-export function getSnapshotFilePath(opts: {
-  cwd?: string;
-  env?: NodeJS.ProcessEnv;
-  homeDir?: string;
-} = {}): string {
-  const dataDir = resolveDataDir(opts.env, opts.homeDir);
-  const projHash = getProjectHash(opts.cwd);
-  return path.join(dataDir, "cut-snapshots", `${projHash}.json`);
+/** Holds the one snapshot a project can have. */
+export function getCutDir(opts: { cwd?: string; env?: NodeJS.ProcessEnv; homeDir?: string } = {}): string {
+  return path.join(resolveDataDir(opts.env, opts.homeDir), "cuts", getProjectHash(opts.cwd));
+}
+
+/** A new folder name for what one revert throws away. */
+export function getCutBackupDir(opts: { cwd?: string; env?: NodeJS.ProcessEnv; homeDir?: string } = {}): string {
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  return path.join(resolveDataDir(opts.env, opts.homeDir), "cut-backups", `${getProjectHash(opts.cwd)}-${stamp}`);
 }

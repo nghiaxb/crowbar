@@ -93,6 +93,9 @@ export function normalizeHookInput(
     }
   }
 
+  // The user stopped the command: that is no result.
+  const interrupted = payload.is_interrupt === true;
+
   const source = typeof payload.source === "string" ? payload.source : undefined;
 
   return {
@@ -104,6 +107,7 @@ export function normalizeHookInput(
     ...(targetFile ? { targetFile } : {}),
     ...(commandLine ? { commandLine } : {}),
     failed,
+    interrupted,
     ...(errorText ? { errorText } : {}),
     ...(source ? { source } : {}),
   };

@@ -13,7 +13,7 @@
     "lib/**/*.ts",
     "hooks/**/*.ts",
     "mcp/**/*.ts",
-    "bin/**/*.ts",
+    "cli/**/*.ts",
     "scripts/**/*.ts"
   ]
 }

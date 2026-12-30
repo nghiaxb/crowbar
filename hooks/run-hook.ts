@@ -1,13 +1,12 @@
 // Unified cross-harness mechanical hook runner for Crowbar.
-// Usage: node --no-warnings --experimental-strip-types hooks/run-hook.ts <Event> [--harness=claude|antigravity|cursor]
+// Usage: node hooks/run-hook.js <Event> [--harness=claude|antigravity|cursor]
 import { createRequire } from "node:module";
 import {
   consumePendingSpiralNotice,
   evaluatePreToolGuard,
-  pruneStaleSessions,
   recordPostToolAndCheckSpiral,
 } from "../lib/guards.ts";
-import { buildCompactAnchor, clearLedger } from "../lib/ledger.ts";
+import { buildCompactAnchor, clearLedger, pruneStale } from "../lib/ledger.ts";
 import {
   detectHarness,
   formatPostToolOutput,
@@ -38,7 +37,7 @@ async function main(): Promise<void> {
 
   // SessionStart runs before guards check so `CROWBAR_GUARDS=off` never strips `<crowbar-anchor>`
   if (cliEvent === "SessionStart" || cliEvent === "sessionStart") {
-    pruneStaleSessions({ cwd: input.cwd, env: process.env, homeDir });
+    pruneStale({ env: process.env, homeDir });
     if (input.source === "clear") {
       clearLedger({ cwd: input.cwd, env: process.env, homeDir });
     }

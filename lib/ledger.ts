@@ -10,6 +10,8 @@ const anchorHelper = requireCjs("../hooks/anchor.js") as {
   readContractsExcerpt: (root: string, maxChars?: number) => string | null;
   readFreshDecisions: (file: string, nowMs?: number) => DecisionRecord[];
   buildCompactAnchor: (opts?: { cwd?: string; env?: NodeJS.ProcessEnv; homeDir?: string }) => string | null;
+  clearDecisions: (opts?: { cwd?: string; env?: NodeJS.ProcessEnv; homeDir?: string }) => void;
+  pruneStale: (opts?: { env?: NodeJS.ProcessEnv; homeDir?: string }) => void;
 };
 
 function readRawLedger(file: string, projectRoot: string): LedgerState {
@@ -65,9 +67,7 @@ export function clearLedger(opts: {
   env?: NodeJS.ProcessEnv;
   homeDir?: string;
 } = {}): void {
-  const projectRoot = findProjectRoot(opts.cwd);
-  const file = getLedgerFilePath({ cwd: projectRoot, env: opts.env, homeDir: opts.homeDir });
-  if (fs.existsSync(file)) fs.unlinkSync(file);
+  anchorHelper.clearDecisions(opts);
 }
 
 export function getLedger(opts: {
@@ -95,4 +95,8 @@ export function buildCompactAnchor(opts: {
 export function auditDeferrals(opts: { cwd?: string } = {}): DeferralHit[] {
   const root = findProjectRoot(opts.cwd);
   return scanDeferralsInDir(root);
+}
+
+export function pruneStale(opts: { env?: NodeJS.ProcessEnv; homeDir?: string } = {}): void {
+  anchorHelper.pruneStale(opts);
 }

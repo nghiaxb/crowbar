@@ -119,6 +119,17 @@ export function classifySweepHit(
   return { category: "internal" };
 }
 
+/** Matches a variant as whole words of an identifier: `cart` in `cartItems` and `carts`, not in `cartoon`. */
+export function variantMatcher(variant: string): RegExp {
+  const text = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const first = variant[0];
+  const allCaps = /[A-Z]{2}/.test(variant) && variant === variant.toUpperCase();
+  // A capital after small letters starts a new word: `Cart` counts in `shoppingCart`.
+  const before = !/[a-zA-Z]/.test(first) ? "" : first === first.toUpperCase() && !allCaps ? "(?<![A-Z])" : "(?<![a-zA-Z])";
+  const after = /\d$/.test(variant) ? "(?!\\d)" : allCaps ? "(?:E?S)?(?![a-zA-Z])" : "(?:e?s)?(?![a-z])";
+  return new RegExp(before + text + after);
+}
+
 export function sweepAudit(opts: { term: string; cwd?: string }): SweepAuditResult {
   const cwd = path.resolve(opts.cwd || process.cwd());
   const variants = expandIdentifierVariants(opts.term);
@@ -129,8 +140,11 @@ export function sweepAudit(opts: { term: string; cwd?: string }): SweepAuditResu
   const docsAndConfig: SweepHit[] = [];
   const externalContracts: SweepHit[] = [];
 
+  const matchers = variants.map((variant) => ({ variant, re: variantMatcher(variant) }));
+
   for (const h of rawHits) {
-    const matchedVariant = variants.find((v) => h.text.includes(v)) || variants[0] || opts.term;
+    const matchedVariant = matchers.find((m) => m.re.test(h.text))?.variant;
+    if (!matchedVariant) continue;
     const { category, reason } = classifySweepHit(h.file, h.text, variants, pkgPublicCache, cwd);
     const entry: SweepHit = {
       file: h.file,
@@ -153,4 +167,25 @@ export function sweepAudit(opts: { term: string; cwd?: string }): SweepAuditResu
     externalContracts,
     totalHits: internal.length + docsAndConfig.length + externalContracts.length,
   };
+}
+
+const LISTED = { internal: 40, docsAndConfig: 20, externalContracts: 40 };
+
+/** The audit as text: the first hits in full, and a count per file for the rest, so no file goes unnamed. */
+export function formatSweep(res: SweepAuditResult): string {
+  const group = (title: string, hits: SweepHit[], limit: number): string[] => {
+    const rest = new Map<string, number>();
+    for (const h of hits.slice(limit)) rest.set(h.file, (rest.get(h.file) || 0) + 1);
+    return [
+      `${title}: ${hits.length}`,
+      ...hits.slice(0, limit).map((h) => `  ${h.file}:${h.line} ${h.contractReason ? `(${h.contractReason}) ` : ""}${h.text.slice(0, 120)}`),
+      ...(rest.size ? [`  more: ${[...rest].map(([file, n]) => `${file} (${n})`).join(", ")}`] : []),
+    ];
+  };
+  return [
+    `Sweep of "${res.term}" (${res.variants.join(", ")}): ${res.totalHits} hits`,
+    ...group("Internal code and tests (sweep to zero)", res.internal, LISTED.internal),
+    ...group("Docs and config (update with the code)", res.docsAndConfig, LISTED.docsAndConfig),
+    ...group("External contracts (leave, and ask the user)", res.externalContracts, LISTED.externalContracts),
+  ].join("\n");
 }

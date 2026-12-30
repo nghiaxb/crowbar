@@ -7,11 +7,12 @@ import { execFileSync, spawn } from "node:child_process";
 
 import { resolveDataDir, findProjectRoot, getProjectKey, getSessionFilePath } from "../lib/paths.ts";
 import { isGitWorkTree, isTrackedInHead, searchRepoLines } from "../lib/git.ts";
-import { expandIdentifierVariants, sweepAudit } from "../lib/sweep-audit.ts";
+import { expandIdentifierVariants, formatSweep, sweepAudit, variantMatcher } from "../lib/sweep-audit.ts";
 import { chestertonFence } from "../lib/chesterton-fence.ts";
 import { hotspotChurn } from "../lib/hotspot-churn.ts";
 import { recordDecision, getLedger, buildCompactAnchor, auditDeferrals } from "../lib/ledger.ts";
-import { snapshotCut, verifyCut } from "../lib/cut-gate.ts";
+import { finishCut, revertCut, snapshotCut } from "../lib/cut.ts";
+import { checkOutcome } from "../lib/check-command.ts";
 import { evaluatePreToolGuard, recordPostToolAndCheckSpiral, consumePendingSpiralNotice } from "../lib/guards.ts";
 
 function makeTempDir(prefix = "crowbar-ng-"): { dir: string; cleanup: () => void } {
@@ -29,11 +30,8 @@ test("Task 1: resolveDataDir, findProjectRoot, and getSessionFilePath follow pre
       resolveDataDir({ CROWBAR_DATA_DIR: "/custom/cb", CLAUDE_PLUGIN_DATA: "/claude/data" }, fx.dir),
       path.resolve("/custom/cb")
     );
-    assert.equal(
-      resolveDataDir({ CLAUDE_PLUGIN_DATA: "/claude/data", PLUGIN_DATA: "/agy/data" }, fx.dir),
-      path.resolve("/claude/data")
-    );
-    assert.equal(resolveDataDir({ PLUGIN_DATA: "/agy/data" }, fx.dir), path.resolve("/agy/data"));
+    // The CLI never gets the host's plugin folder, so nobody uses it.
+    assert.equal(resolveDataDir({ CLAUDE_PLUGIN_DATA: "/claude/data", PLUGIN_DATA: "/agy/data" }, fx.dir), path.join(fx.dir, ".crowbar"));
     assert.equal(resolveDataDir({}, fx.dir), path.join(fx.dir, ".crowbar"));
 
     const sub = path.join(fx.dir, "packages", "api", "src");
@@ -258,90 +256,197 @@ test("Task 3: ledger upserts decisions in place, builds <crowbar-anchor>, and au
   }
 });
 
-test("Task 3: cut-gate snapshotCut + verifyCut preserves pre-existing dirty edits on rollback and bin/crowbar.ts works via CLI", () => {
+function makeRepo(root: string, files: Record<string, string>): { home: string; repo: string; opts: { cwd: string; homeDir: string; env: NodeJS.ProcessEnv } } {
+  const home = path.join(root, "home");
+  const repo = path.join(root, "repo");
+  for (const [rel, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
+    fs.writeFileSync(path.join(repo, rel), text);
+  }
+  git(repo, "init", "-q");
+  git(repo, "add", "-A");
+  git(repo, "commit", "-qm", "init");
+  return { home, repo, opts: { cwd: repo, homeDir: home, env: {} } };
+}
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@e.com", ...args], { cwd, encoding: "utf8" });
+}
+
+test("cut: a revert touches only the named files, keeps later work of the user, and backs up what it drops", () => {
   const fx = makeTempDir();
   try {
-    const home = path.join(fx.dir, "home");
-    const repo = path.join(fx.dir, "repo");
-    fs.mkdirSync(path.join(repo, "src"), { recursive: true });
-    fs.writeFileSync(path.join(repo, "src", "dirty.ts"), "export const a = 1;\n");
-    fs.writeFileSync(path.join(repo, "src", "target.ts"), "export function calc() {\n  const legacy = 99;\n  return 42;\n}\n");
+    const { repo, home, opts } = makeRepo(fx.dir, { "src/dirty.ts": "one\n", "src/target.ts": "a\nlegacy\nb\n", "src/other.ts": "x\n" });
+    const read = (rel: string) => fs.readFileSync(path.join(repo, rel), "utf8");
+    fs.writeFileSync(path.join(repo, "src/dirty.ts"), "user work\n");
+    snapshotCut(opts);
 
-    execFileSync("git", ["init", "-q"], { cwd: repo });
-    execFileSync("git", ["add", "-A"], { cwd: repo });
-    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@e.com", "commit", "-qm", "init"], { cwd: repo });
+    fs.writeFileSync(path.join(repo, "src/target.ts"), "broken\n");
+    fs.writeFileSync(path.join(repo, "src/extra.ts"), "helper of the cut\n");
+    // The user goes on working while the agent cuts.
+    fs.writeFileSync(path.join(repo, "src/other.ts"), "typed by the user\n");
+    fs.writeFileSync(path.join(repo, "src/feature.ts"), "new file of the user\n");
 
-    // Pre-existing uncommitted edit BEFORE snapshotCut
-    fs.writeFileSync(path.join(repo, "src", "dirty.ts"), "export const a = 2; // user work in progress\n");
+    const res = revertCut({ ...opts, files: ["src/target.ts", "src/extra.ts", "src/dirty.ts", "../outside.ts"] });
+    assert.deepEqual(res.reverted, ["src/target.ts", "src/extra.ts"]);
+    assert.equal(read("src/target.ts").replace(/\r/g, ""), "a\nlegacy\nb\n");
+    assert.equal(fs.existsSync(path.join(repo, "src/extra.ts")), false);
+    assert.equal(read("src/dirty.ts"), "user work\n");
+    assert.equal(read("src/other.ts"), "typed by the user\n");
+    assert.equal(read("src/feature.ts"), "new file of the user\n");
+    assert.deepEqual(res.notReverted, ["src/feature.ts", "src/other.ts"]);
+    assert.deepEqual(res.kept.map((k) => k.file), ["src/dirty.ts", "../outside.ts"]);
+    assert.ok(res.backupDir!.startsWith(path.join(home, ".crowbar", "cut-backups")));
+    assert.equal(fs.readFileSync(path.join(res.backupDir!, "src/target.ts"), "utf8"), "broken\n");
+    assert.equal(fs.readFileSync(path.join(res.backupDir!, "src/extra.ts"), "utf8"), "helper of the cut\n");
 
-    // 1. Failing cut WITHOUT snapshot refuses blind revert
-    fs.writeFileSync(path.join(repo, "src", "target.ts"), "BROKEN\n");
-    const noSnap = verifyCut({
-      checkCommand: `${JSON.stringify(process.execPath)} -e "process.exit(1)"`,
-      revertOnFail: true,
-      cwd: repo,
-      homeDir: home,
-      env: {},
-    });
-    assert.equal(noSnap.passed, false);
-    assert.equal(noSnap.reverted, false);
-    // Restore target.ts before snapshotting
-    fs.writeFileSync(path.join(repo, "src", "target.ts"), "export function calc() {\n  const legacy = 99;\n  return 42;\n}\n");
+    // A file that had changes before the cut goes back to those changes, not to HEAD.
+    fs.writeFileSync(path.join(repo, "src/dirty.ts"), "overwritten by the cut\n");
+    revertCut({ ...opts, files: ["src/dirty.ts"] });
+    assert.equal(read("src/dirty.ts"), "user work\n");
+  } finally {
+    fx.cleanup();
+  }
+});
 
-    // 2. Snapshot with dirty.ts modified, then make bad cut to target.ts + untracked extra.ts -> auto-revert preserves dirty.ts!
-    snapshotCut({ cwd: repo, homeDir: home, env: {} });
-    fs.writeFileSync(path.join(repo, "src", "target.ts"), "export function calc() { throw new Error('broken'); }\n");
-    fs.writeFileSync(path.join(repo, "src", "extra.ts"), "export const stray = true;\n");
+test("cut: refuses without a snapshot, without file names, and after HEAD moved", () => {
+  const fx = makeTempDir();
+  try {
+    const { repo, opts } = makeRepo(fx.dir, { "a.ts": "1\n" });
+    fs.writeFileSync(path.join(repo, "a.ts"), "2\n");
+    assert.throws(() => revertCut({ ...opts, files: ["a.ts"] }), /No snapshot/);
+    snapshotCut(opts);
+    fs.writeFileSync(path.join(repo, "a.ts"), "3\n");
+    assert.throws(() => revertCut({ ...opts, files: [] }), /Name the files/);
+    git(repo, "commit", "-qam", "later");
+    assert.throws(() => revertCut({ ...opts, files: ["a.ts"] }), /HEAD moved/);
+    assert.equal(fs.readFileSync(path.join(repo, "a.ts"), "utf8"), "3\n");
+  } finally {
+    fx.cleanup();
+  }
+});
 
-    const badCut = verifyCut({
-      checkCommand: `${JSON.stringify(process.execPath)} -e "process.exit(2)"`,
-      revertOnFail: true,
-      cwd: repo,
-      homeDir: home,
-      env: {},
-    });
-    assert.equal(badCut.passed, false);
-    assert.equal(badCut.reverted, true);
-    assert.equal(fs.existsSync(path.join(repo, "src", "extra.ts")), false);
-    assert.match(fs.readFileSync(path.join(repo, "src", "target.ts"), "utf8"), /const legacy = 99/);
-    assert.match(fs.readFileSync(path.join(repo, "src", "dirty.ts"), "utf8"), /user work in progress/);
+test("cut: undoes git add and git mv of its files, keeps what the user had staged, and measures only the cut", () => {
+  const fx = makeTempDir();
+  try {
+    const { repo, opts } = makeRepo(fx.dir, { "root.ts": "r\n", "sub/a.ts": "a\ndead\n" });
+    fs.writeFileSync(path.join(repo, "root.ts"), "r\n1\n2\n3\n");
+    git(repo, "add", "root.ts");
+    snapshotCut(opts);
+    fs.writeFileSync(path.join(repo, "sub/staged.ts"), "s\n");
+    git(repo, "add", "sub/staged.ts");
+    git(repo, "mv", "sub/a.ts", "sub/renamed.ts");
+    // Names given from a subfolder work too.
+    revertCut({ ...opts, cwd: path.join(repo, "sub"), files: ["staged.ts", "a.ts", "renamed.ts"] });
+    assert.equal(git(repo, "status", "--short").trim(), "M  root.ts");
 
-    // 3. Good cut removes dead line and passes check
-    snapshotCut({ cwd: repo, homeDir: home, env: {} });
-    fs.writeFileSync(path.join(repo, "src", "target.ts"), "export function calc() {\n  return 42;\n}\n");
-    const goodCut = verifyCut({
-      checkCommand: `${JSON.stringify(process.execPath)} -e "process.exit(0)"`,
-      revertOnFail: true,
-      cwd: repo,
-      homeDir: home,
-      env: {},
-    });
-    assert.equal(goodCut.passed, true);
-    assert.equal(goodCut.reverted, false);
-    assert.match(goodCut.netStat, /deletion/);
+    snapshotCut(opts);
+    fs.writeFileSync(path.join(repo, "sub/a.ts"), "a\n");
+    assert.deepEqual(finishCut(opts), { files: ["sub/a.ts"], netLines: -1 });
+  } finally {
+    fx.cleanup();
+  }
+});
 
-    // 4. CLI fallback bin/crowbar.ts
-    const cliPath = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..", "bin", "crowbar.ts");
-    const cliOut = execFileSync(
-      process.execPath,
-      ["--no-warnings", "--experimental-strip-types", cliPath, "sweep-audit", "calc", "--json"],
-      { cwd: repo, encoding: "utf8" }
-    );
-    const parsedCli = JSON.parse(cliOut);
-    assert.equal(parsedCli.term, "calc");
-    assert.ok(parsedCli.totalHits >= 1);
+test("cut: the CLI and the MCP tool run no command and never print what files hold", () => {
+  const fx = makeTempDir();
+  try {
+    const { repo, home } = makeRepo(fx.dir, { "a.ts": "1\n" });
+    fs.writeFileSync(path.join(repo, "settings.local.txt"), "KEY=do-not-show\n");
+    const env = { ...process.env, CROWBAR_DATA_DIR: path.join(home, ".crowbar") };
+    const cli = (...args: string[]) => execFileSync(process.execPath, [path.resolve("cli", "crowbar.js"), ...args], { cwd: repo, env, encoding: "utf8" });
+    const snapshot = cli("cut", "snapshot", "--json");
+    assert.match(snapshot, /settings\.local\.txt/);
+    assert.doesNotMatch(snapshot + "", /do-not-show|ZG8tbm90/);
+    assert.equal(JSON.parse(cli("sweep-audit", "a", "--json")).term, "a");
+
+    const call = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "crowbar_cut", arguments: { action: "snapshot", cwd: repo } } };
+    const list = { jsonrpc: "2.0", id: 2, method: "tools/list" };
+    const out = execFileSync(process.execPath, [path.resolve("mcp", "crowbar-server.js")], { env, encoding: "utf8", input: `${JSON.stringify(call)}\n${JSON.stringify(list)}\n` });
+    assert.match(out, /settings\.local\.txt/);
+    assert.doesNotMatch(out, /do-not-show|ZG8tbm90|base64|command to run|checkCommand/i);
+    // No host that draws MCP Apps announced itself.
+    assert.doesNotMatch(out, /crowbar_ui_/);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test("checkOutcome: only a check's own exit code counts", () => {
+  const passed = ["npm test", "npm run test:unit", "pnpm lint", "npx vitest run", "vendor/bin/phpunit", "php artisan test", "php vendor/bin/pest", "python -m pytest -q", "cd api && composer test", "docker compose exec app php artisan test", "CI=1 yarn build", "node --test && git add -A", "go test ./...", "npm test 2>&1", "./gradlew test", "make check"];
+  for (const cmd of passed) assert.equal(checkOutcome(cmd, false), "passed", cmd);
+  for (const cmd of passed.filter((c) => !c.includes("git add"))) assert.equal(checkOutcome(cmd, true), "failed", cmd);
+  const silent = ["cat test/a.test.js", "grep -rn oldName test/", "ls tests", 'git commit -m "fix test && npm test"', "git diff --exit-code", "rg jest", "vim lint.js", "npm install", "echo test", "git checkout -b test", ""];
+  for (const cmd of silent) for (const failed of [true, false]) assert.equal(checkOutcome(cmd, failed), null, `${cmd} ${failed}`);
+  // Green or not, these end with another command's exit code.
+  for (const cmd of ["npm test | tail -5", "npm test; echo done", "npm test || true"]) assert.equal(checkOutcome(cmd, false), null, cmd);
+  assert.equal(checkOutcome("npm test && ./deploy.sh", true), null);
+});
+
+test("circuit breaker: reading tests changes nothing, phpunit counts, and a stopped command does not", () => {
+  const fx = makeTempDir();
+  try {
+    const { repo, home } = makeRepo(fx.dir, { "src/a.php": "1\n" });
+    const opts = { homeDir: home, env: {} };
+    const edit = (sessionId: string) => recordPostToolAndCheckSpiral({ harness: "claude", event: "PostToolUse", cwd: repo, sessionId, toolName: "Edit", targetFile: "src/a.php" }, opts);
+    const run = (sessionId: string, commandLine: string, failed: boolean, interrupted = false) =>
+      recordPostToolAndCheckSpiral({ harness: "claude", event: "PostToolUse", cwd: repo, sessionId, toolName: "Bash", commandLine, failed, interrupted }, opts).tripped;
+    edit("a"); edit("a"); run("a", "vendor/bin/phpunit", true);
+    run("a", "cat tests/ATest.php", false);
+    edit("a");
+    assert.equal(run("a", "vendor/bin/phpunit", true), true);
+    edit("b"); edit("b"); edit("b");
+    assert.equal(run("b", "grep -rn x test/", true), false);
+    assert.equal(run("b", "grep -rn y test/", true), false);
+    assert.equal(run("b", "npm test", true, true), false);
+    assert.equal(run("b", "npm test", true, true), false);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test("generated-file guard: a header blocks, a mention does not", () => {
+  const fx = makeTempDir();
+  try {
+    const { repo, home } = makeRepo(fx.dir, { "x.ts": "1\n" });
+    const action = (text: string) => {
+      fs.writeFileSync(path.join(repo, "x.ts"), text);
+      return evaluatePreToolGuard({ harness: "claude", event: "PreToolUse", cwd: repo, sessionId: "g", toolName: "Edit", targetFile: "x.ts" }, { homeDir: home, env: {} }).action;
+    };
+    for (const head of ["// Code generated by protoc-gen-go. DO NOT EDIT.", "/* @generated */", " * @generated by relay", "<!-- Generated from skills/x.md -->", "# This file is auto-generated from the current state of the database.", "# DO NOT EDIT"]) assert.equal(action(`${head}\ncode\n`), "deny", head);
+    for (const head of ["// Lists the files marked DO NOT EDIT so the build can skip them.", 'const MARK = "@generated";', "# Generated by Django 5.1 on 2026-01-01", "// Finds code generated by the old tool"]) assert.equal(action(`${head}\ncode\n`), "allow", head);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test("sweep: matches whole words of an identifier and keeps the answer short", () => {
+  const hit = (variant: string, text: string) => variantMatcher(variant).test(text);
+  for (const text of ["cart", "cartItems", "carts", "my_cart", "cart-id"]) assert.ok(hit("cart", text), text);
+  for (const text of ["cartoon", "discarted", "shoppingcartel"]) assert.ok(!hit("cart", text), text);
+  assert.ok(hit("Cart", "shoppingCart"));
+  assert.ok(hit("userId", "userIds") && !hit("userId", "userIdentity"));
+  assert.ok(hit("USER_ID", "MAX_USER_ID") && hit("CART", "CARTS") && !hit("CART", "CARTOON"));
+  const fx = makeTempDir();
+  try {
+    const { repo } = makeRepo(fx.dir, { "a.js": "const cart = 1; // x\n".repeat(300), "b.js": "cart();\ncartoon();\n" });
+    const res = sweepAudit({ term: "cart", cwd: repo });
+    assert.equal(res.internal.length, 301);
+    const text = formatSweep(res);
+    assert.ok(text.length < 6000, String(text.length));
+    assert.match(text, /more: a\.js \(260\), b\.js \(1\)/);
   } finally {
     fx.cleanup();
   }
 });
 
 test("Task 4: non-blocking stdin never hangs on idle Windows pipe", async () => {
-  const runHookPath = path.resolve("hooks", "run-hook.ts");
+  const runHookPath = path.resolve("hooks", "run-hook.js");
   const start = Date.now();
   const out = await new Promise<string>((resolve, reject) => {
     const child = spawn(
       process.execPath,
-      ["--no-warnings", "--experimental-strip-types", runHookPath, "PreInvocation", "--harness=antigravity"],
+      [runHookPath, "PreInvocation", "--harness=antigravity"],
       { stdio: ["pipe", "pipe", "pipe"] }
     );
     // Deliberately DO NOT call child.stdin.end() to simulate an open idle pipe on Windows!
@@ -457,14 +562,14 @@ test("Task 4: Patch-Spiral Circuit Breaker trips at 3 edits + 2 test failures, r
     recordPostToolAndCheckSpiral(editEvt, opts);
     assert.equal(recordPostToolAndCheckSpiral(failCmd, opts).tripped, false);
 
-    // Subprocess end-to-end strict protojson check on hooks/run-hook.ts for Antigravity
-    const runHookPath = path.resolve("hooks", "run-hook.ts");
+    // Subprocess end-to-end strict protojson check on hooks/run-hook.js for Antigravity
+    const runHookPath = path.resolve("hooks", "run-hook.js");
     const hookEnv = { ...process.env, HOME: home, USERPROFILE: home, CROWBAR_DATA_DIR: path.join(home, ".crowbar") };
 
     const preOut = JSON.parse(
       execFileSync(
         process.execPath,
-        ["--no-warnings", "--experimental-strip-types", runHookPath, "PreToolUse", "--harness=antigravity"],
+        [runHookPath, "PreToolUse", "--harness=antigravity"],
         {
           cwd: repo,
           env: hookEnv,
@@ -486,7 +591,7 @@ test("Task 4: Patch-Spiral Circuit Breaker trips at 3 edits + 2 test failures, r
       const postEditOut = JSON.parse(
         execFileSync(
           process.execPath,
-          ["--no-warnings", "--experimental-strip-types", runHookPath, "PostToolUse", "--harness=antigravity"],
+          [runHookPath, "PostToolUse", "--harness=antigravity"],
           {
             cwd: repo,
             env: hookEnv,
@@ -506,7 +611,7 @@ test("Task 4: Patch-Spiral Circuit Breaker trips at 3 edits + 2 test failures, r
       const postCmdOut = JSON.parse(
         execFileSync(
           process.execPath,
-          ["--no-warnings", "--experimental-strip-types", runHookPath, "PostToolUse", "--harness=antigravity"],
+          [runHookPath, "PostToolUse", "--harness=antigravity"],
           {
             cwd: repo,
             env: hookEnv,
@@ -528,7 +633,7 @@ test("Task 4: Patch-Spiral Circuit Breaker trips at 3 edits + 2 test failures, r
     const preInv1 = JSON.parse(
       execFileSync(
         process.execPath,
-        ["--no-warnings", "--experimental-strip-types", runHookPath, "PreInvocation", "--harness=antigravity"],
+        [runHookPath, "PreInvocation", "--harness=antigravity"],
         {
           cwd: repo,
           env: hookEnv,
@@ -543,7 +648,7 @@ test("Task 4: Patch-Spiral Circuit Breaker trips at 3 edits + 2 test failures, r
     const preInv2 = JSON.parse(
       execFileSync(
         process.execPath,
-        ["--no-warnings", "--experimental-strip-types", runHookPath, "PreInvocation", "--harness=antigravity"],
+        [runHookPath, "PreInvocation", "--harness=antigravity"],
         {
           cwd: repo,
           env: hookEnv,
@@ -559,8 +664,8 @@ test("Task 4: Patch-Spiral Circuit Breaker trips at 3 edits + 2 test failures, r
 });
 
 test("Task 5: MCP stdio server handles split/coalesced UTF-8 Content-Length frames, newline JSON-RPC, SEP-1865 UI resource, and empty aux_pane launch", async () => {
-  const serverPath = path.resolve("mcp", "crowbar-server.ts");
-  assert.equal(fs.existsSync(serverPath), true, "mcp/crowbar-server.ts must exist");
+  const serverPath = path.resolve("mcp", "crowbar-server.js");
+  assert.equal(fs.existsSync(serverPath), true, "mcp/crowbar-server.js must exist");
 
   const fx = makeTempDir();
   try {
@@ -577,7 +682,7 @@ test("Task 5: MCP stdio server handles split/coalesced UTF-8 Content-Length fram
     const responses = await new Promise<Array<Record<string, unknown>>>((resolve, reject) => {
       const child = spawn(
         process.execPath,
-        ["--no-warnings", "--experimental-strip-types", serverPath, `--data-dir=${path.join(fx.dir, ".cb")}`],
+        [serverPath, `--data-dir=${path.join(fx.dir, ".cb")}`],
         { cwd: fx.dir, stdio: ["pipe", "pipe", "pipe"] }
       );
       let buf = Buffer.alloc(0);
@@ -611,7 +716,7 @@ test("Task 5: MCP stdio server handles split/coalesced UTF-8 Content-Length fram
       child.on("error", reject);
 
       // Coalesce initialize + tools/list in one write
-      const f1 = frame({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1.0" } } });
+      const f1 = frame({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "antigravity", version: "1.0" } } });
       const f2 = frame({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
       child.stdin.write(Buffer.concat([f1, f2]));
 
@@ -656,7 +761,7 @@ test("Task 5: MCP stdio server handles split/coalesced UTF-8 Content-Length fram
       "crowbar_sweep_audit",
       "crowbar_chesterton_fence",
       "crowbar_hotspot_churn",
-      "crowbar_cut_gate",
+      "crowbar_cut",
       "crowbar_ledger",
       "crowbar_ui_grill",
       "crowbar_ui_triage",
@@ -689,7 +794,7 @@ test("Task 5: MCP stdio server handles split/coalesced UTF-8 Content-Length fram
     const nlOut = await new Promise<Record<string, unknown>>((resolve, reject) => {
       const child = spawn(
         process.execPath,
-        ["--no-warnings", "--experimental-strip-types", serverPath],
+        [serverPath],
         { cwd: fx.dir, stdio: ["pipe", "pipe", "pipe"] }
       );
       let text = "";
@@ -713,8 +818,8 @@ test("Task 5: MCP stdio server handles split/coalesced UTF-8 Content-Length fram
         }) + "\n"
       );
     });
-    const sweepRes = nlOut.result as { structuredContent: { totalHits: number } };
-    assert.equal(sweepRes.structuredContent.totalHits, 1);
+    const sweepRes = nlOut.result as { content: Array<{ text: string }> };
+    assert.match(sweepRes.content[0].text, /: 1 hits/);
   } finally {
     fx.cleanup();
   }
@@ -765,68 +870,6 @@ test("Review Regression A: sweepAudit keeps exact input casing/OAuth, classifies
     const r2 = sweepAudit({ term: "userId", cwd: fx.dir });
     assert.deepEqual(r2.internal.map((h) => h.file), ["src/memory/store.ts"]);
     assert.deepEqual(r2.externalContracts.map((h) => h.file), ["package.json"]);
-  } finally {
-    fx.cleanup();
-  }
-});
-
-test("Review Regression B: cut-gate unstages git add / git mv on rollback, runs checkCommand in subfolder cwd, measures cut delta only, and cleans stale snapshots", () => {
-  const fx = makeTempDir();
-  try {
-    const home = path.join(fx.dir, "home");
-    const repo = path.join(fx.dir, "repo");
-    fs.mkdirSync(path.join(repo, "sub"), { recursive: true });
-    fs.writeFileSync(path.join(repo, "root.ts"), "export const r = 1;\n");
-    fs.writeFileSync(path.join(repo, "sub", "a.ts"), "export const a = 1;\nexport const dead = 2;\n");
-
-    execFileSync("git", ["init", "-q"], { cwd: repo });
-    execFileSync("git", ["add", "-A"], { cwd: repo });
-    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@e.com", "commit", "-qm", "init"], { cwd: repo });
-
-    // Pre-existing dirty lines in root.ts
-    fs.writeFileSync(path.join(repo, "root.ts"), "export const r = 1;\n// d1\n// d2\n// d3\n");
-
-    // 1. Staged file + git mv rolled back cleanly
-    snapshotCut({ cwd: repo, homeDir: home, env: {} });
-    fs.writeFileSync(path.join(repo, "sub", "staged.ts"), "export const s = 1;\n");
-    execFileSync("git", ["add", "sub/staged.ts"], { cwd: repo });
-    execFileSync("git", ["mv", "sub/a.ts", "sub/renamed.ts"], { cwd: repo });
-
-    const failMv = verifyCut({
-      checkCommand: `${JSON.stringify(process.execPath)} -e "process.exit(1)"`,
-      cwd: path.join(repo, "sub"),
-      homeDir: home,
-      env: {},
-    });
-    assert.equal(failMv.reverted, true);
-    const statusAfter = execFileSync("git", ["status", "--short"], { cwd: repo, encoding: "utf8" }).trim();
-    assert.equal(statusAfter, "M root.ts");
-
-    // 2. Subfolder cwd + netStat measures ONLY the cut delta (-1 line in sub/a.ts, not +3 in root.ts)
-    snapshotCut({ cwd: path.join(repo, "sub"), homeDir: home, env: {} });
-    fs.writeFileSync(path.join(repo, "sub", "a.ts"), "export const a = 1;\n");
-    const passSub = verifyCut({
-      checkCommand: `${JSON.stringify(process.execPath)} -e "console.log(process.cwd())"`,
-      cwd: path.join(repo, "sub"),
-      homeDir: home,
-      env: {},
-    });
-    assert.equal(passSub.passed, true);
-    assert.ok(passSub.outputTail.endsWith(path.join("repo", "sub")));
-    assert.match(passSub.netStat, /1 file\(s\) changed.*-1/);
-
-    // 3. Stale snapshot unlinked when HEAD advances
-    const snap = snapshotCut({ cwd: repo, homeDir: home, env: {} });
-    execFileSync("git", ["add", "sub/a.ts"], { cwd: repo });
-    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@e.com", "commit", "-qm", "advance"], { cwd: repo });
-    const staleRes = verifyCut({
-      checkCommand: `${JSON.stringify(process.execPath)} -e "process.exit(1)"`,
-      cwd: repo,
-      homeDir: home,
-      env: {},
-    });
-    assert.equal(staleRes.reverted, false);
-    assert.equal(fs.existsSync(snap.snapshotFile), false);
   } finally {
     fx.cleanup();
   }
@@ -891,11 +934,11 @@ test("Review Regression C: guards ignore non-test command failures, match Window
     const eightDaysAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
     fs.utimesSync(oldSession, eightDaysAgo, eightDaysAgo);
 
-    const runHookPath = path.resolve("hooks", "run-hook.ts");
+    const runHookPath = path.resolve("hooks", "run-hook.js");
     const startOut = JSON.parse(
       execFileSync(
         process.execPath,
-        ["--no-warnings", "--experimental-strip-types", runHookPath, "SessionStart", "--harness=antigravity"],
+        [runHookPath, "SessionStart", "--harness=antigravity"],
         {
           cwd: repo,
           env: { ...process.env, HOME: home, USERPROFILE: home, CROWBAR_DATA_DIR: path.join(home, ".crowbar"), CROWBAR_GUARDS: "off" },
@@ -920,7 +963,7 @@ test("Review Regression C: guards ignore non-test command failures, match Window
 });
 
 test("Review Regression D: MCP server handles batch arrays, missing UI errors without hanging, accurate record_batch count, and UI cwd/URI encoding", async () => {
-  const serverPath = path.resolve("mcp", "crowbar-server.ts");
+  const serverPath = path.resolve("mcp", "crowbar-server.js");
   const fx = makeTempDir();
   try {
     const serverStartDir = path.join(fx.dir, "server-cwd");
@@ -931,7 +974,7 @@ test("Review Regression D: MCP server handles batch arrays, missing UI errors wi
     const lines = await new Promise<string[]>((resolve, reject) => {
       const child = spawn(
         process.execPath,
-        ["--no-warnings", "--experimental-strip-types", serverPath, `--data-dir=${path.join(fx.dir, ".cb")}`],
+        [serverPath, `--data-dir=${path.join(fx.dir, ".cb")}`],
         { cwd: serverStartDir, stdio: ["pipe", "pipe", "pipe"] }
       );
       let out = "";

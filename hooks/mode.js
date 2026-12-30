@@ -3,7 +3,7 @@
 //   node hooks/mode.js [status]
 //   node hooks/mode.js <on|main|off|reset> [--project]
 //   node hooks/mode.js guards <on|off|reset> [--project]
-const { resolveMode, setMode, setGuards } = require("./state");
+const { canRunTypeScript, resolveMode, setMode, setGuards } = require("./state");
 
 const DESCRIPTIONS = {
   on: "ON (main session + subagents)",
@@ -20,7 +20,9 @@ function formatStatus(info) {
   const lines = [
     `Crowbar always-on rules: ${DESCRIPTIONS[info.mode]}`,
     `Active source: ${info.source} (global: ${info.globalMode}, project: ${info.projectMode || "inherit"})`,
-    `Crowbar mechanical guards: ${GUARD_DESCRIPTIONS[info.guards || "on"]} [${info.guardsSource || "default"}]`,
+    canRunTypeScript()
+      ? `Crowbar mechanical guards: ${GUARD_DESCRIPTIONS[info.guards]} [${info.guardsSource}]`
+      : `Crowbar mechanical guards: OFF (they need Node 22.18 or newer, this is ${process.version})`,
     `Project: ${info.project}`,
     `State file: ${info.stateFile}${info.stateExists ? "" : " (default, not created)"}`,
   ];

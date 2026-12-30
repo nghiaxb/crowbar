@@ -1,10 +1,10 @@
 // Crowbar deterministic CLI fallback (wraps lib/* identically to mcp/crowbar-server.ts).
-// Usage: node --no-warnings --experimental-strip-types bin/crowbar.ts <subcommand> [options] [--json]
+// Usage: node cli/crowbar.js <subcommand> [options] [--json]
 import { chestertonFence } from "../lib/chesterton-fence.ts";
-import { snapshotCut, verifyCut } from "../lib/cut-gate.ts";
+import { finishCut, formatRevert, revertCut, snapshotCut } from "../lib/cut.ts";
 import { hotspotChurn } from "../lib/hotspot-churn.ts";
 import { auditDeferrals, clearLedger, getLedger, recordDecision } from "../lib/ledger.ts";
-import { sweepAudit } from "../lib/sweep-audit.ts";
+import { formatSweep, sweepAudit } from "../lib/sweep-audit.ts";
 
 function parseFlags(argv: string[]): { positional: string[]; flags: Record<string, string | boolean> } {
   const positional: string[] = [];
@@ -48,16 +48,7 @@ if (cmd === "sweep-audit") {
     process.exit(1);
   }
   const res = sweepAudit({ term, cwd });
-  const lines = [
-    `Sweep audit for "${res.term}" (variants: ${res.variants.join(", ")}) — ${res.totalHits} hits`,
-    `Internal (${res.internal.length}):`,
-    ...res.internal.map((h) => `  - ${h.file}:${h.line} [${h.matchedVariant}] ${h.text}`),
-    `Docs & Config (${res.docsAndConfig.length}):`,
-    ...res.docsAndConfig.map((h) => `  - ${h.file}:${h.line} [${h.matchedVariant}] ${h.text}`),
-    `External Contracts — DO NOT RENAME WITHOUT USER DECISION (${res.externalContracts.length}):`,
-    ...res.externalContracts.map((h) => `  - ${h.file}:${h.line} (${h.contractReason}) ${h.text}`),
-  ];
-  emit(res, asJson, lines.join("\n"));
+  emit(res, asJson, formatSweep(res));
 } else if (cmd === "fence") {
   const file = typeof flags.file === "string" ? flags.file : undefined;
   const symbol = typeof flags.symbol === "string" ? flags.symbol : positional[0];
@@ -91,27 +82,23 @@ if (cmd === "sweep-audit") {
     ...res.deferrals.map((d) => `  - ${d.file}:${d.line} [trigger=${d.hasTrigger ? d.trigger : "MISSING"}] ${d.limit}`),
   ];
   emit(res, asJson, lines.join("\n"));
-} else if (cmd === "cut-gate") {
-  const sub = positional[0] || "snapshot";
-  if (sub === "snapshot") {
-    const snap = snapshotCut({ cwd });
-    emit(snap, asJson, `Snapshot saved (${Object.keys(snap.files).length} pre-existing dirty files tracked).`);
-  } else if (sub === "verify") {
-    const checkCommand = typeof flags.cmd === "string" ? flags.cmd : positional.slice(1).join(" ");
-    if (!checkCommand) {
-      process.stderr.write('Usage: crowbar cut-gate verify --cmd "<test command>" [--no-revert] [--json]\n');
-      process.exit(1);
+} else if (cmd === "cut") {
+  const sub = positional[0];
+  try {
+    if (sub === "snapshot") {
+      const snap = snapshotCut({ cwd });
+      emit({ headSha: snap.headSha, files: Object.keys(snap.files) }, asJson, `Snapshot taken (${Object.keys(snap.files).length} file(s) already had changes).`);
+    } else if (sub === "revert") {
+      const res = revertCut({ cwd, files: positional.slice(1) });
+      emit(res, asJson, formatRevert(res));
+    } else if (sub === "done") {
+      const res = finishCut({ cwd });
+      emit(res, asJson, `Cut kept: ${res.files.length} file(s), ${res.netLines > 0 ? "+" : ""}${res.netLines} lines net.`);
+    } else {
+      throw new Error("Usage: crowbar cut <snapshot | revert FILE... | done>");
     }
-    const revertOnFail = !flags["no-revert"];
-    const res = verifyCut({ checkCommand, revertOnFail, cwd });
-    emit(
-      res,
-      asJson,
-      `Cut verify: ${res.passed ? "PASSED" : "FAILED"} (exit ${res.exitCode}, reverted=${res.reverted}) ${res.netStat}`
-    );
-    if (!res.passed) process.exit(1);
-  } else {
-    process.stderr.write("Usage: crowbar cut-gate <snapshot | verify --cmd \"...\">\n");
+  } catch (err: unknown) {
+    process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
     process.exit(1);
   }
 } else if (cmd === "ledger") {
@@ -136,6 +123,9 @@ if (cmd === "sweep-audit") {
   } else if (sub === "clear") {
     clearLedger({ cwd });
     emit({ cleared: true }, asJson, "Ledger cleared.");
+  } else {
+    process.stderr.write("Usage: crowbar ledger <get | decide | audit-deferrals | clear>\n");
+    process.exit(1);
   }
 } else {
   process.stdout.write(
@@ -145,7 +135,7 @@ if (cmd === "sweep-audit") {
       "  sweep-audit <term> [--json]                       Expand variants & split internal vs external contracts",
       "  fence [--file F --lines A-B | --symbol S] [--json] Trace Chesterton's Fence history & co-committed tests",
       "  hotspots [path] [--commits N] [--json]            Find churn hotspots, co-change pairs & deferrals",
-      "  cut-gate <snapshot | verify --cmd \"...\"> [--json] Snapshot working tree & test-gate a surgical cut",
+      "  cut <snapshot | revert FILE... | done> [--json]   Undo a refactoring step, only in the files you name",
       "  ledger <get | decide | audit-deferrals | clear>   Manage settled decisions & audit crowbar-defer tags",
     ].join("\n") + "\n"
   );

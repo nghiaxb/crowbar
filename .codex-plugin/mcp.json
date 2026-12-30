@@ -3,9 +3,7 @@
     "crowbar": {
       "command": "node",
       "args": [
-        "--no-warnings",
-        "--experimental-strip-types",
-        "./mcp/crowbar-server.ts"
+        "./mcp/crowbar-server.js"
       ]
     }
   }

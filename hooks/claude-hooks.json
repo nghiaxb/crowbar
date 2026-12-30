@@ -2,11 +2,20 @@
   "hooks": {
     "SessionStart": [
       {
-        "matcher": "startup|clear|compact",
+        "matcher": "startup|compact",
         "hooks": [
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/inject-rules.js\" SessionStart"
+          }
+        ]
+      },
+      {
+        "matcher": "clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/inject-rules.js\" SessionStart clear"
           }
         ]
       }
@@ -27,7 +36,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node --no-warnings --experimental-strip-types \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.ts\" PreToolUse --harness=claude"
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.js\" PreToolUse --harness=claude"
           }
         ]
       }
@@ -38,7 +47,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node --no-warnings --experimental-strip-types \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.ts\" PostToolUse --harness=claude"
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.js\" PostToolUse --harness=claude",
+            "async": true
           }
         ]
       }
@@ -49,7 +59,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node --no-warnings --experimental-strip-types \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.ts\" PostToolUseFailure --harness=claude"
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.js\" PostToolUseFailure --harness=claude"
           }
         ]
       }

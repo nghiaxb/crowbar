@@ -212,4 +212,9 @@ function setGuards(guards, { project = false, cwd = process.cwd(), homeDir = os.
   writeState(next, homeDir);
 }
 
-module.exports = { resolveMode, setMode, setGuards, projectRoot, projectKey, resolveHomeDir };
+// True from Node 22.18 and 23.6 on, where .ts files run without a flag.
+function canRunTypeScript() {
+  return Boolean(process.features.typescript);
+}
+
+module.exports = { canRunTypeScript, resolveMode, setMode, setGuards, projectRoot, projectKey, resolveHomeDir };

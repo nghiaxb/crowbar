@@ -482,7 +482,7 @@
             const ids = Object.keys(state.checked).filter(function (k) { return state.checked[k]; });
             if (!ids.length) return;
             const msg = "Fix findings " + ids.map(function (id) { return "#" + id; }).join(", ") +
-              " one item at a time: snapshot with crowbar_cut_gate before each change, verify with the repo's check after each cut (reverting if red), and report net diff.";
+              " one item at a time: snapshot with crowbar_cut before each change, run the repo's check after each cut (reverting the files of a red cut), and report net diff.";
             await deliverUserReply(msg, "Crowbar Triage Selection");
           };
         }

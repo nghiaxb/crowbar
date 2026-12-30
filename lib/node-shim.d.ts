@@ -7,6 +7,7 @@ declare namespace NodeJS {
 }
 
 interface Buffer extends Uint8Array {
+  equals(other: Uint8Array): boolean;
   toString(encoding?: string, start?: number, end?: number): string;
   subarray(begin?: number, end?: number): Buffer;
   indexOf(value: string | number | Uint8Array, byteOffset?: number, encoding?: string): number;
@@ -70,6 +71,8 @@ declare module "node:fs" {
   function existsSync(path: string): boolean;
   function statSync(path: string): Stats;
   function lstatSync(path: string): Stats;
+  function lstatSync(path: string, options: { throwIfNoEntry: false }): Stats | undefined;
+  function copyFileSync(from: string, to: string): void;
   function utimesSync(path: string, atime: Date | number, mtime: Date | number): void;
   function readFileSync(path: string): Buffer;
   function readFileSync(path: string, encoding: "utf8"): string;
@@ -88,6 +91,7 @@ declare module "node:fs" {
     existsSync: typeof existsSync;
     statSync: typeof statSync;
     lstatSync: typeof lstatSync;
+    copyFileSync: typeof copyFileSync;
     utimesSync: typeof utimesSync;
     readFileSync: typeof readFileSync;
     writeFileSync: typeof writeFileSync;

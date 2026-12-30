@@ -64,28 +64,32 @@ export interface HotspotResult {
   deferrals: DeferralHit[];
 }
 
-export interface CutSnapshotFileState {
+export interface CutFileState {
   existed: boolean;
-  base64?: string;
-  lineCount?: number;
+  /** Name of the copy in the snapshot folder; missing when the file was too large or no regular file. */
+  copy?: string;
 }
 
 export interface CutSnapshot {
   projectRoot: string;
   headSha: string | null;
+  /** Git tree of the index at snapshot time. */
+  indexTree: string | null;
   createdAt: string;
-  snapshotFile: string;
-  stagedPatch?: string;
-  files: Record<string, CutSnapshotFileState>;
+  files: Record<string, CutFileState>;
 }
 
-export interface CutVerifyResult {
-  passed: boolean;
-  exitCode: number;
-  reverted: boolean;
-  netStat: string;
-  outputTail: string;
-  description?: string;
+export interface CutRevert {
+  reverted: string[];
+  kept: Array<{ file: string; reason: string }>;
+  /** Files changed since the snapshot that were not named, and so left alone. */
+  notReverted: string[];
+  backupDir: string | null;
+}
+
+export interface CutDone {
+  files: string[];
+  netLines: number;
 }
 
 export interface DecisionRecord {
@@ -112,6 +116,8 @@ export interface NormalizedHookEvent {
   targetFile?: string;
   commandLine?: string;
   failed?: boolean;
+  /** The user stopped the command. */
+  interrupted?: boolean;
   errorText?: string;
   source?: string;
 }

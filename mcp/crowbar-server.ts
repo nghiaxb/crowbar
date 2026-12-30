@@ -5,11 +5,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chestertonFence } from "../lib/chesterton-fence.ts";
-import { snapshotCut, verifyCut } from "../lib/cut-gate.ts";
+import { finishCut, formatRevert, revertCut, snapshotCut } from "../lib/cut.ts";
 import { hotspotChurn } from "../lib/hotspot-churn.ts";
 import { auditDeferrals, clearLedger, getLedger, recordDecision } from "../lib/ledger.ts";
 import { findProjectRoot } from "../lib/paths.ts";
-import { sweepAudit } from "../lib/sweep-audit.ts";
+import { formatSweep, sweepAudit } from "../lib/sweep-audit.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_URI = "ui://crowbar/app.html";
@@ -24,127 +24,93 @@ for (const arg of process.argv.slice(2)) {
   }
 }
 
+const CWD = { type: "string", description: "Repo folder; default: where the server runs." };
+
+// Every session pays for these texts, so each says only what the model needs to pick the tool and call it.
 const TOOLS = [
   {
     name: "crowbar_sweep_audit",
-    title: "Crowbar Sweep Audit",
-    description:
-      "Expand an identifier into all casing variants (camelCase, PascalCase, snake_case, SCREAMING_SNAKE_CASE, kebab-case, dot.case), scan the repo, and separate internal hits (sweep to zero) from external contracts (ask user before migrating).",
-    inputSchema: {
-      type: "object",
-      properties: {
-        term: { type: "string", description: "Identifier or name being renamed, replaced, or deleted." },
-        cwd: { type: "string", description: "Optional repository/directory path." },
-      },
-      required: ["term"],
-    },
+    description: "Find every use of a name in all its casings, split into internal hits (sweep to zero) and external contracts (ask the user first).",
+    inputSchema: { type: "object", properties: { term: { type: "string" }, cwd: CWD }, required: ["term"] },
   },
   {
     name: "crowbar_chesterton_fence",
-    title: "Crowbar Chesterton's Fence",
-    description:
-      "Trace why an unusual line range or symbol exists using `git log -L` / `git log -S` and list any test files introduced or modified in the same commits before removing or rewriting it.",
+    description: "Say why code exists before you remove it: the commits behind a line range or a symbol, and the tests that came with them.",
     inputSchema: {
       type: "object",
       properties: {
-        path: { type: "string", description: "Relative file path in the repo." },
-        startLine: { type: "number", description: "1-based start line for line-range git log -L." },
-        endLine: { type: "number", description: "1-based end line (defaults to startLine + 10)." },
-        symbol: { type: "string", description: "Symbol or literal string for pickaxe git log -S." },
-        limit: { type: "number", description: "Max commits to return (default 5)." },
-        cwd: { type: "string", description: "Optional repository path." },
+        path: { type: "string" },
+        startLine: { type: "number" },
+        endLine: { type: "number", description: "Default: startLine + 10." },
+        symbol: { type: "string", description: "Instead of path and lines." },
+        limit: { type: "number" },
+        cwd: CWD,
       },
     },
   },
   {
     name: "crowbar_hotspot_churn",
-    title: "Crowbar Hotspot & Co-Change Churn",
-    description:
-      "Rank high-churn and frequently-patched files in git history, detect co-change coupled file pairs (hidden duplication or writer/reader coupling), and list `crowbar-defer:` debt markers.",
+    description: "From git history: the files changed and fixed most, the pairs that change together, and `crowbar-defer:` markers.",
     inputSchema: {
       type: "object",
-      properties: {
-        scopePath: { type: "string", description: "Optional subfolder or module path to scope the audit." },
-        limitCommits: { type: "number", description: "Number of recent commits to analyze (default 200)." },
-        topN: { type: "number", description: "Max hotspots and coupled pairs to return (default 15)." },
-        cwd: { type: "string", description: "Optional repository path." },
-      },
+      properties: { scopePath: { type: "string" }, limitCommits: { type: "number" }, topN: { type: "number" }, cwd: CWD },
     },
   },
   {
-    name: "crowbar_cut_gate",
-    title: "Crowbar Test-Gated Cut",
+    name: "crowbar_cut",
     description:
-      "Snapshot the working tree before a surgical deletion/refactor (`action: \"snapshot\"`), then run the repo's check (`action: \"verify\"`); automatically reverts only the failed cut while preserving pre-existing dirty edits if checks break.",
+      "Undo a refactoring step safely. `snapshot` before you edit; run the check yourself; then `done` when it passes, or `revert` with the files of the cut when it fails. A revert touches only those files and keeps a backup of what it drops.",
     inputSchema: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["snapshot", "verify"], description: "Run `snapshot` before editing, then `verify` after editing." },
-        checkCommand: { type: "string", description: "Test/build/typecheck command required when action is `verify`." },
-        description: { type: "string", description: "Short label of what was pried out or deleted." },
-        revertOnFail: { type: "boolean", description: "Automatically revert to pre-cut snapshot on non-zero exit (default true)." },
-        cwd: { type: "string", description: "Optional repository path." },
+        action: { type: "string", enum: ["snapshot", "revert", "done"] },
+        files: { type: "array", items: { type: "string" }, description: "For revert: the files you changed, added or deleted in this cut." },
+        cwd: CWD,
       },
       required: ["action"],
     },
   },
   {
     name: "crowbar_ledger",
-    title: "Crowbar Decision & Deferral Ledger",
-    description:
-      "Read or upsert settled architectural decisions (preserved across context compaction via `<crowbar-anchor>`) and audit `crowbar-defer: <limit> -> <trigger>` comments.",
-    _meta: {
-      ui: { visibility: ["model", "app"] },
-    },
+    description: "Keep the user's settled decisions across context compaction (24 hours), or list `crowbar-defer:` markers that lack a trigger.",
+    _meta: { ui: { visibility: ["model", "app"] } },
     inputSchema: {
       type: "object",
       properties: {
-        action: {
-          type: "string",
-          enum: ["get", "record_decision", "record_batch", "audit_deferrals", "clear"],
-        },
-        topic: { type: "string" },
-        category: { type: "string" },
-        decision: { type: "string" },
-        reason: { type: "string" },
+        action: { type: "string", enum: ["get", "record_batch", "audit_deferrals", "clear"] },
         decisions: {
           type: "array",
           items: {
             type: "object",
-            properties: {
-              topic: { type: "string" },
-              category: { type: "string" },
-              decision: { type: "string" },
-              reason: { type: "string" },
-            },
+            properties: { topic: { type: "string" }, category: { type: "string" }, decision: { type: "string" }, reason: { type: "string" } },
+            required: ["topic", "decision"],
           },
         },
-        cwd: { type: "string" },
+        cwd: CWD,
       },
       required: ["action"],
     },
   },
+];
+
+// Listed only for a host that can draw them (MCP Apps): elsewhere they would repeat the Markdown answer.
+const UI_TOOLS = [
   {
     name: "crowbar_ui_grill",
-    title: "Crowbar Grill Decision Deck",
-    description:
-      "Present a round of Crowbar `grill` frontier decisions as an interactive 1-click decision deck (with Markdown text fallback on terminal hosts).",
-    _meta: {
-      ui: { resourceUri: UI_URI },
-    },
+    description: "Show a round of `grill` decisions as cards the user accepts or overrides with a click.",
+    _meta: { ui: { resourceUri: UI_URI } },
     inputSchema: {
       type: "object",
       properties: {
-        title: { type: "string", description: "Plan or feature title." },
-        round: { type: "number", description: "Grill round number." },
-        cwd: { type: "string", description: "Optional repository/workspace root path." },
+        title: { type: "string" },
+        round: { type: "number" },
         questions: {
           type: "array",
           items: {
             type: "object",
             properties: {
               id: { type: "string" },
-              tag: { type: "string", description: "Crowbar question tag (PLACE, MEANING, SWEEP, LEFTOVERS, PROOF, NEED, PLAN)." },
+              tag: { type: "string" },
               title: { type: "string" },
               prompt: { type: "string" },
               recommended: { type: "string" },
@@ -154,21 +120,16 @@ const TOOLS = [
             required: ["id", "title", "prompt", "recommended"],
           },
         },
+        cwd: CWD,
       },
     },
   },
   {
     name: "crowbar_ui_triage",
-    title: "Crowbar Triage",
-    description:
-      "Present verified `review` or `scan` claims as an interactive triage board where the user can jump to `file:line`, select findings, and dispatch test-gated fixes.",
+    description: "Show verified `review` or `scan` claims as a board where the user picks what to fix.",
     _meta: {
       ui: { resourceUri: UI_URI },
-      "com.google.antigravity/ui": {
-        entrypoints: [
-          { type: "aux_pane", title: "Crowbar Triage", hideFloatingComposer: false },
-        ],
-      },
+      "com.google.antigravity/ui": { entrypoints: [{ type: "aux_pane", title: "Crowbar Triage", hideFloatingComposer: false }] },
     },
     inputSchema: {
       type: "object",
@@ -177,7 +138,6 @@ const TOOLS = [
         summary: { type: "string" },
         readyVerdict: { type: "string" },
         cleanup: { type: "string" },
-        cwd: { type: "string" },
         findings: {
           type: "array",
           items: {
@@ -194,10 +154,13 @@ const TOOLS = [
             required: ["id", "severity", "title"],
           },
         },
+        cwd: CWD,
       },
     },
   },
 ];
+
+let hostDrawsUi = false;
 
 function asRecord(v: unknown): Record<string, unknown> {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
@@ -212,17 +175,7 @@ function handleToolCall(name: string, rawArgs: unknown): Record<string, unknown>
     if (!term) {
       return { isError: true, content: [{ type: "text", text: "Missing required parameter: term" }] };
     }
-    const res = sweepAudit({ term, cwd });
-    const summary = [
-      `Sweep audit for "${res.term}" (variants: ${res.variants.join(", ")}) — ${res.totalHits} hits`,
-      `- Internal code & tests (sweep to 0): ${res.internal.length}`,
-      ...res.internal.slice(0, 30).map((h) => `  ${h.file}:${h.line} [${h.matchedVariant}] ${h.text}`),
-      `- Docs & config (update in sync): ${res.docsAndConfig.length}`,
-      ...res.docsAndConfig.slice(0, 20).map((h) => `  ${h.file}:${h.line} [${h.matchedVariant}]`),
-      `- External contracts (KEEP UNTOUCHED & ASK USER): ${res.externalContracts.length}`,
-      ...res.externalContracts.map((h) => `  ${h.file}:${h.line} (${h.contractReason}) ${h.text}`),
-    ].join("\n");
-    return { content: [{ type: "text", text: summary }], structuredContent: res };
+    return { content: [{ type: "text", text: formatSweep(sweepAudit({ term, cwd })) }] };
   }
 
   if (name === "crowbar_chesterton_fence") {
@@ -245,7 +198,7 @@ function handleToolCall(name: string, rawArgs: unknown): Record<string, unknown>
                 (c.relatedTests.length ? `\n  Co-committed tests: ${c.relatedTests.join(", ")}` : "")
             )
             .join("\n\n");
-    return { content: [{ type: "text", text }], structuredContent: res };
+    return { content: [{ type: "text", text }] };
   }
 
   if (name === "crowbar_hotspot_churn") {
@@ -263,49 +216,28 @@ function handleToolCall(name: string, rawArgs: unknown): Record<string, unknown>
       `Deferral markers (${res.deferrals.length}):`,
       ...res.deferrals.map((d) => `- ${d.file}:${d.line} [trigger=${d.hasTrigger ? d.trigger : "MISSING"}] ${d.limit}`),
     ].join("\n");
-    return { content: [{ type: "text", text }], structuredContent: res };
+    return { content: [{ type: "text", text }] };
   }
 
-  if (name === "crowbar_cut_gate") {
-    const action = typeof args.action === "string" ? args.action : "snapshot";
-    if (action === "snapshot") {
-      const snap = snapshotCut({ cwd });
-      return {
-        content: [{ type: "text", text: `Snapshot saved at HEAD ${snap.headSha?.slice(0, 7) || "none"} (${Object.keys(snap.files).length} pre-existing dirty files preserved).` }],
-        structuredContent: snap,
-      };
+  if (name === "crowbar_cut") {
+    // Only names leave the machine's disk, never what the files hold.
+    if (args.action === "snapshot") {
+      const names = Object.keys(snapshotCut({ cwd }).files);
+      return { content: [{ type: "text", text: `Snapshot taken. ${names.length} file(s) already had changes: ${names.slice(0, 20).join(", ") || "none"}.` }] };
     }
-    const checkCommand = typeof args.checkCommand === "string" ? args.checkCommand : "";
-    if (!checkCommand) {
-      return { isError: true, content: [{ type: "text", text: "checkCommand is required when action is 'verify'" }] };
+    if (args.action === "revert") {
+      const files = Array.isArray(args.files) ? args.files.filter((f): f is string => typeof f === "string" && f.trim() !== "") : [];
+      return { content: [{ type: "text", text: formatRevert(revertCut({ cwd, files })) }] };
     }
-    const res = verifyCut({
-      checkCommand,
-      description: typeof args.description === "string" ? args.description : undefined,
-      revertOnFail: typeof args.revertOnFail === "boolean" ? args.revertOnFail : true,
-      cwd,
-    });
-    const text = res.passed
-      ? `Cut PASSED (${res.netStat || "clean"}).\n${res.outputTail}`
-      : `Cut FAILED (exit ${res.exitCode}, reverted=${res.reverted}).\n${res.outputTail}`;
-    return { content: [{ type: "text", text }], structuredContent: res };
+    if (args.action === "done") {
+      const res = finishCut({ cwd });
+      return { content: [{ type: "text", text: `Cut kept: ${res.files.length} file(s), ${res.netLines > 0 ? "+" : ""}${res.netLines} lines net.` }] };
+    }
+    return { isError: true, content: [{ type: "text", text: "action must be snapshot, revert or done." }] };
   }
 
   if (name === "crowbar_ledger") {
     const action = typeof args.action === "string" ? args.action : "get";
-    if (action === "record_decision") {
-      const state = recordDecision({
-        topic: String(args.topic || "Decision"),
-        category: String(args.category || "PLAN"),
-        decision: String(args.decision || ""),
-        reason: String(args.reason || ""),
-        cwd,
-      });
-      return {
-        content: [{ type: "text", text: `Recorded settled decision "${args.topic}" (${state.decisions.length} active).` }],
-        structuredContent: state,
-      };
-    }
     if (action === "record_batch" && Array.isArray(args.decisions)) {
       let state = getLedger({ cwd });
       let recorded = 0;
@@ -430,6 +362,8 @@ function buildRpcResponse(msg: Record<string, unknown>): Record<string, unknown>
 
   try {
     if (method === "initialize") {
+      const extensions = asRecord(asRecord(params.capabilities).extensions);
+      hostDrawsUi = "io.modelcontextprotocol/ui" in extensions || /antigravity/i.test(String(asRecord(params.clientInfo).name || ""));
       const clientProto = typeof params.protocolVersion === "string" ? params.protocolVersion : "2025-03-26";
       return {
         jsonrpc: "2.0",
@@ -453,7 +387,7 @@ function buildRpcResponse(msg: Record<string, unknown>): Record<string, unknown>
     }
 
     if (method === "tools/list") {
-      return { jsonrpc: "2.0", id, result: { tools: TOOLS } };
+      return { jsonrpc: "2.0", id, result: { tools: hostDrawsUi ? [...TOOLS, ...UI_TOOLS] : TOOLS } };
     }
 
     if (method === "tools/call") {

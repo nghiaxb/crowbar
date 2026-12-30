@@ -1,10 +1,10 @@
 // Injects the core rules (plus active settled-decisions/contracts anchor) into the main session
 // and subagents according to Crowbar's mode.
-// Usage: node inject-rules.js <SessionStart|SubagentStart>. The event comes as an argument
-// because reading stdin can hang on Windows.
+// Usage: node inject-rules.js <SessionStart|SubagentStart> [clear]. The event and its source come as
+// arguments because reading stdin can hang on Windows.
 const rules = require("./rules");
 const { resolveMode } = require("./state");
-const { buildCompactAnchor } = require("./anchor");
+const { buildCompactAnchor, clearDecisions, pruneStale } = require("./anchor");
 
 const event = process.argv[2] || "SessionStart";
 const info = resolveMode();
@@ -32,6 +32,10 @@ if (event === "SubagentStart") {
   );
   process.exit(0);
 }
+
+// After /clear the settled decisions belong to a finished conversation.
+if (process.argv[3] === "clear") clearDecisions();
+pruneStale();
 
 const payload = {};
 const banner = sessionBanner(info);
