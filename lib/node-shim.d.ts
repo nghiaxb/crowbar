@@ -138,6 +138,7 @@ declare module "node:child_process" {
     shell?: boolean | string;
   }
   interface ChildProcess {
+    unref(): void;
     stdin: { write(data: string | Uint8Array): boolean; end(): void };
     stdout: { on(event: "data", cb: (chunk: Buffer) => void): void };
     stderr: { on(event: "data", cb: (chunk: Buffer) => void): void };

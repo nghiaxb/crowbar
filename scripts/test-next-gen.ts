@@ -8,6 +8,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { resolveDataDir, findProjectRoot, getProjectKey } from "../lib/paths.ts";
 import { isGitWorkTree, isTrackedInHead } from "../lib/git.ts";
 import { hotspotChurn } from "../lib/hotspot-churn.ts";
+import { openPage, renderReport, writeReportPage } from "../lib/report-page.ts";
 import { finishCut, revertCut, snapshotCut } from "../lib/cut.ts";
 
 function makeTempDir(prefix = "crowbar-ng-"): { dir: string; cleanup: () => void } {
@@ -396,4 +397,105 @@ test("Codex: the server starts in the plugin folder, and asks for the project in
   assert.equal(call({}).isError, true);
   assert.match(call({}).content[0].text, /Pass `cwd`/);
   assert.ok(!call({ cwd: path.resolve("lib") }).isError);
+});
+
+const REPORT = [
+  "# Review",
+  "",
+  "1. [HIGH] **Total is `NaN`** (`src/a.ts:3`)",
+  "   - **Trigger:** `<script>alert(1)</script>`",
+  "   - **Fix:** use | here",
+  "",
+  "   ```",
+  "   2. [HIGH] not a claim, a quoted line",
+  "   ```",
+  "",
+  "**2. [LOW] Wrong label** (`src/b.ts:9`)",
+  "",
+  "### 3. [CAO] Tên hiển thị sai",
+  "",
+  "Shown to everyone.",
+  "",
+  "## Verdict",
+  "",
+  "- **Ready:** after 1 [x](javascript:alert(1)) [docs](https://example.com/?a=1&b=2)",
+  "",
+  "| a | b |",
+  "|---|---|",
+  "| 1 | <img src=x onerror=alert(1)> |",
+  "",
+  "1. [HIGH] Total is NaN: src/a.ts:3",
+].join("\r\n");
+
+test("report page: each claim is one card, and nothing from the report runs", () => {
+  const { html, claims } = renderReport(REPORT);
+  assert.deepEqual(claims.map((c) => [c.number, c.tag, c.title]), [
+    [1, "HIGH", "Total is NaN (src/a.ts:3)"],
+    [2, "LOW", "Wrong label (src/b.ts:9)"],
+    [3, "CAO", "Tên hiển thị sai"],
+  ]);
+  assert.equal(html.match(/<script>/g)?.length, 1);
+  assert.doesNotMatch(html, /<img|href="javascript/);
+  assert.match(html, /default-src 'none'/);
+  assert.match(html, /href="https:\/\/example\.com\/\?a=1&#38;b=2"/);
+  assert.match(html, /not a claim, a quoted line/);
+  // The section after a claim stays outside its card.
+  assert.match(html, /Shown to everyone\.<\/p><\/article>\n<h2>Verdict/);
+});
+
+test("report page: bullets that are not indented stay with their claim, and those of the next section do not", () => {
+  const bold = "**1. [HIGH] A** (`a.ts:1`)\n- **Fix:** one\n- **Test:** two\n\n**2. [LOW] B** (`b.ts:2`)\n\n- **Fix:** three\n\n## Verdict\n\n- after";
+  const cards = (md: string) => renderReport(md).html.match(/<article[\s\S]*?<\/article>/g) ?? [];
+  assert.deepEqual(cards(bold).map((c) => c.match(/one|two|three|after/g)), [["one", "two"], ["three"]]);
+  assert.deepEqual(cards("1. [HIGH] A: `a.ts:1`\n\n- **Ready:** no").map((c) => /Ready/.test(c)), [false]);
+});
+
+test("report page: a report without claims is still a page, with nothing to tick", () => {
+  const { html, claims } = renderReport("No problems found.\n\n1. Checked the totals\n2. Checked the dates\n");
+  assert.deepEqual(claims, []);
+  assert.doesNotMatch(html, /<nav|<footer|<script/);
+  assert.match(html, /<ol><li value="1">/);
+});
+
+test("report page: the CLI writes beside the report, overwrites only its own page, and opens nothing when told so", () => {
+  const fx = makeTempDir();
+  try {
+    const file = path.join(fx.dir, "báo cáo.md");
+    fs.writeFileSync(file, REPORT);
+    const run = () => execFileSync(process.execPath, [path.resolve("cli", "crowbar.js"), "report", file], { encoding: "utf8", env: { ...process.env, CROWBAR_NO_OPEN: "1" } });
+    assert.match(run(), /^Wrote .+\.html \(3 claims to tick\)\.\n$/);
+    run();
+    fs.writeFileSync(path.join(fx.dir, "mine.md"), REPORT);
+    fs.writeFileSync(path.join(fx.dir, "mine.html"), "<p>mine</p>");
+    assert.throws(() => writeReportPage(path.join(fx.dir, "mine.md")), /not a report page/);
+    assert.throws(() => writeReportPage(path.join(fx.dir, "mine.html")), /Markdown report/);
+    assert.equal(fs.readFileSync(path.join(fx.dir, "mine.html"), "utf8"), "<p>mine</p>");
+    assert.equal(openPage("x.html", { SSH_CONNECTION: "1" }, "win32"), false);
+    assert.equal(openPage("x.html", {}, "linux"), false);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test("report page: the Stop hook makes a page of a report, and stays silent for every other reply", () => {
+  const fx = makeTempDir();
+  try {
+    const env = { ...process.env, CROWBAR_NO_OPEN: "1", TMPDIR: fx.dir, TEMP: fx.dir, TMP: fx.dir };
+    const hook = (input: string) => execFileSync(process.execPath, [path.resolve("hooks", "report-page.js")], { input, encoding: "utf8", env });
+    const reply = (text: string) => hook(JSON.stringify({ hook_event_name: "Stop", last_assistant_message: text }));
+
+    const page = JSON.parse(reply(REPORT)).systemMessage.split(": ").slice(1).join(": ");
+    assert.ok(page.startsWith(fx.dir));
+    assert.match(fs.readFileSync(page, "utf8"), /id="claim-3"/);
+
+    // An index alone, a task list, plain text and broken input.
+    for (const text of ["1. [HIGH] Total is NaN: `src/a.ts:3`\n2. [LOW] Wrong label: `src/b.ts:9`", "1. [x] done\n   - in one step\n2. [ ] next", "Fixed 1 and 3."]) {
+      assert.equal(reply(text), "");
+    }
+    assert.equal(hook("not json"), "");
+    assert.equal(hook("{}"), "");
+    assert.equal(fs.readdirSync(fx.dir).length, 1);
+  } finally {
+    fx.cleanup();
+  }
 });

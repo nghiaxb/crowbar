@@ -45,9 +45,9 @@ List every verified claim numbered straight through (trim wording, never a claim
 - **Pry out**: patch over wrong logic, writer/reader mismatch, risky logic without tests, confirmed dead code or obsolete shims, drifted duplicates, mixed-job functions, re-implemented repo helpers.
 - **Clean up**: minor duplication, unused dependencies, orphaned assets, stale leftover markers, debug leftovers, small simplifications.
 
-Each claim: a title with `file:line`, its concrete case, and where the fix goes.
+Each claim opens with its number, group, title and place, as ``2. [Fix first] **Payment errors are swallowed** (`src/billing.js:14`)``, and has two bullets under it: its concrete case, and where the fix goes.
 
-End with `Next:` (which numbers to tackle first, or suggesting the crowbar `grill` or `pry` skill before structural refactors, or the crowbar `contracts` skill if data contracts are undocumented) and `Not verified:` for areas or tools that could not be checked. With 10 claims or more, close with an index, one line for each in the same order, so that the user can choose without scrolling back: `2. [Fix first] Payment errors are swallowed: src/billing.js:14`.
+End with `Next:` (which numbers to tackle first, or suggesting the crowbar `grill` or `pry` skill before structural refactors, or the crowbar `contracts` skill if data contracts are undocumented) and `Not verified:` for areas or tools that could not be checked. With 10 claims or more, close with an index, one line for each in the same order, so that the user can choose without scrolling back.
 
 ## Applying fixes
 

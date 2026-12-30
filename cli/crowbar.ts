@@ -2,6 +2,7 @@
 // Usage: node cli/crowbar.js <subcommand> [options] [--json]
 import { finishCut, formatRevert, revertCut, snapshotCut } from "../lib/cut.ts";
 import { hotspotChurn } from "../lib/hotspot-churn.ts";
+import { openPage, writeReportPage } from "../lib/report-page.ts";
 
 function parseFlags(argv: string[]): { positional: string[]; flags: Record<string, string | boolean> } {
   const positional: string[] = [];
@@ -68,6 +69,16 @@ if (cmd === "hotspots") {
     process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
     process.exit(1);
   }
+} else if (cmd === "report") {
+  try {
+    if (!positional[0]) throw new Error("Usage: crowbar report FILE.md [--no-open]");
+    const page = writeReportPage(positional[0]);
+    const opened = !flags["no-open"] && openPage(page.htmlPath);
+    emit({ ...page, opened }, asJson, `${opened ? "Opened" : "Wrote"} ${page.htmlPath} (${page.claims.length} claims to tick).`);
+  } catch (err: unknown) {
+    process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
+    process.exit(1);
+  }
 } else {
   process.stdout.write(
     [
@@ -75,6 +86,7 @@ if (cmd === "hotspots") {
       "Commands:",
       "  hotspots [path] [--commits N] [--json]            Find churn hotspots, co-change pairs",
       "  cut <snapshot | revert FILE... | done> [--json]   Undo a refactoring step, only in the files you name",
+      "  report FILE.md [--no-open] [--json]               Turn a review or scan report into a page to tick claims on",
     ].join("\n") + "\n"
   );
 }

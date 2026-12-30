@@ -62,6 +62,8 @@ With Crowbar, the agent works like one:
 - **Subagents** (`agents/`), which `review` hands work to: `crowbar-reviewer` reviews with fresh eyes and no edit tools, `crowbar-screen-walker` walks the changed screens.
 - **MCP tools** (`mcp/crowbar-server.js`, also as `cli/crowbar.js`; no dependencies): `crowbar_hotspot_churn` finds the files changed and fixed most, and `crowbar_cut` undoes one refactoring step, only in the files you name and with a backup.
 
+- **Report page** (Claude Code): when a `review` or `scan` report ends, a hook turns it into an HTML page in your temp folder and shows its path; with 10 claims or more it also opens it. Filter by level, tick the claims to fix, and paste the copied line ("Fix 1, 3") into the chat. A script builds the page from the report in the chat, so it costs no tokens, and the page loads nothing from the network. Set `CROWBAR_NO_OPEN=1` to never open it. In other agents, save the report to a file and run `node cli/crowbar.js report FILE.md`.
+
 The skills point to each other, as suggestions you choose to run (`contracts` stands apart: its map serves them all):
 
 ```
