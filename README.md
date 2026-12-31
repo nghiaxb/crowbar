@@ -19,24 +19,20 @@ an edit to the first. The code grows, and so do the bugs.
 
 With Crowbar, the agent works like one:
 
-- **Pry at the right point**: fix where the flow goes wrong, by changing or
-  deleting the logic there, not by layering a guard, flag or wrapper on top.
-  When the fix changes what gets written, the agent names the data already
-  written the old way.
-- **Open the box, ignore the label** (trace): judge data by where it is written
-  and read, not by its name.
-- **Pull every nail** (sweep): change every form of a name (casing variants,
-  string keys, config, docs, memory) and delete the old thing at its source,
-  until a search finds zero leftovers. What others depend on (a public API,
-  stored data, a CLI flag) is a contract: the agent names it and asks you how
-  to migrate.
-- **Stop nailing boards on**: when fixes keep coming, stop patching and bring
-  the root cause to you.
-- **Knock before you call it solid** (verify): check against the requirement,
-  the old system or real data, and say plainly what was not checked.
-- **Use what's in the toolbox** (YAGNI): build only what the task needs, and
-  reach for existing code, the standard library or an installed package before
-  writing new code.
+- **Go for the clean wall** (the bar): it aims for the result that looks out of
+  reach, such as half of the bloated code gone and nothing broken, and says what
+  stopped it when it settles for less.
+- **Pry at the right point**: a bug is fixed where it starts, along with every
+  sibling of it, not by layering a guard, flag or wrapper on top.
+- **Pull every nail**: a rename or a removal leaves no trace in code, config,
+  docs or comments. What others depend on (a public API, stored data, a CLI
+  flag) stays as it is: the agent asks you how to migrate.
+- **Leave the other rooms alone** (the limits): the bar is how well, not how
+  much. Every changed line traces to your request, and a bigger win outside it
+  comes to you as a suggestion.
+- **Knock before you call it solid**: it tries to break its own work, checks it
+  against the requirement, the old behaviour or real data, and says plainly what
+  it did not prove.
 - **Say it straight**: the answer first, in your language, in short plain
   sentences, with code, paths and numbers kept exact.
 
