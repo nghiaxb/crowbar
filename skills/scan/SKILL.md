@@ -9,9 +9,9 @@ Audit a repo or module end to end: real defects (bugs, security, load, missing t
 
 ## 1. Map the scope
 
-- Map the scope (the whole repo, or the folder/module the user named): entrypoints, main data flows, tests, repo rules (`AGENTS.md`, `CLAUDE.md`, `docs/`), and the **load** it runs under (README, deploy config: single-user or multi-user, background loops, threads).
-- Run read-only AST/lint/type/dead-code tools **already installed** in the repo or environment (e.g., `ruff`, `vulture`, `knip`, `tsc --noEmit`, `eslint`, `go vet`, `cargo clippy`), installing nothing.
-- Find the **hotspots** and the files that change together using `crowbar_hotspot_churn` (or `node "<skill-dir>/../../cli/crowbar.js" hotspots [path]`, else `git log --name-only --format= -n 200` counted per file), and grep for leftover markers and debug output (`TODO`, `FIXME`, `HACK`, `console.log`, `print(`, `debugger`).
+- Read the scope the user named, or the whole repo: entrypoints, main data flows, tests, repo rules (`AGENTS.md`, `CLAUDE.md`, `docs/`), and the **load** it runs under (README, deploy config: single-user or multi-user, background loops, threads).
+- Run the read-only lint, type and dead-code tools the repo or environment already has; install nothing.
+- Find the **hotspots** and the files that change together using `crowbar_hotspot_churn` (or `node "<skill-dir>/../../cli/crowbar.js" hotspots [path]`, else `git log --name-only --format= -n 200` counted per file), and grep for leftover markers and debug output.
 
 **Large repos (over ~80 source files):** do not try to read the whole tree in one pass. Focus your deep reading on **hotspots** (the most-churned files, trust boundaries such as auth, money, parsers and APIs, and files with tool hits). When a subagent tool is available, fan out independent modules in parallel. Name every module or directory you did not read under `Not verified:` and suggest running the crowbar `scan` skill on a specific folder for a deeper pass.
 
