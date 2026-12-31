@@ -93,8 +93,8 @@ To check or toggle always-on rules without uninstalling the plugin (keeping `rev
 `/plugin configure crowbar@crowbar`, or Manage Plugins in VS Code, has three switches, all on at first. A change counts from the next session:
 
 - **Report page**: turn each review or scan report into a page.
-- **Open the page by itself**: when off, the page is made but not opened. `CROWBAR_NO_OPEN=1` does the same.
-- **Remember "Not a bug"**: when off, answers are neither stored nor used.
+- **Open the page by itself**: when off, the page is made but not opened. `CROWBAR_NO_OPEN=1` does the same. VS Code does not show where the page is, so there turn off the report page instead.
+- **Remember "Not a bug"**: your answers and the findings of the last 5 reports are kept in `~/.crowbar/answers/`. When off, nothing more is stored; what is there stays unused, and counts again when you turn it on. Delete the folder to forget it all.
 
 ### Other agents
 

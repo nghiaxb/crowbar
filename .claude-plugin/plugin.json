@@ -25,7 +25,7 @@
     "remember_answers": {
       "type": "boolean",
       "title": "Remember \"Not a bug\"",
-      "description": "Keep the findings you answer with \"Not a bug\" in ~/.crowbar/answers/, so that later reviews of the project do not raise them again until that code changes. When off, nothing is stored and stored answers are not used.",
+      "description": "Later reviews of the project do not raise a finding you answered with \"Not a bug\" until that code changes. For this, your answers and the findings of the last 5 reports are kept in ~/.crowbar/answers/ on this machine. When off, nothing more is stored; what is there stays unused, and counts again when you turn it on.",
       "default": true
     }
   }
