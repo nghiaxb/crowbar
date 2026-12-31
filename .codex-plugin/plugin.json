@@ -1,6 +1,6 @@
 {
   "name": "crowbar",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Makes coding agents fix the root cause instead of stacking patches. Skills and MCP tools for review, debugging and planning.",
   "author": { "name": "nghiaxb", "url": "https://github.com/nghiaxb" },
   "homepage": "https://github.com/nghiaxb/crowbar",
