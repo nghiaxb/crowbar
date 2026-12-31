@@ -95,7 +95,9 @@ export function resolveMode({ cwd = process.cwd(), env = process.env, homeDir = 
 
 /** `mode` comes from the command line, so it may be anything: an unknown one throws. */
 export function setMode(mode        , { project = false, cwd = process.cwd(), homeDir = os.homedir() }                                                        = {})       {
-  const { data } = readState(homeDir);
+  const { data, warning } = readState(homeDir);
+  // Writing now would drop every setting the file still holds.
+  if (warning) throw new Error(`Mode not changed: ${warning}. Fix or delete that file, then try again.`);
   const projects                          = { ...data.projects };
   const next            = { mode: data.mode, projects };
 

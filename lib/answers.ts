@@ -124,9 +124,10 @@ export function saveReport({ session_id: session, cwd }: HookEvent, claims: Read
     }
     return files;
   };
+  const report = { session, claims: claims.map(({ number, tag, title, place }) => ({ number, tag, title, watch: watch(root, place, tracked) })) };
+  // Read only now: finding the files can take seconds, in which another session may have stored an answer.
   const file = storePath(root, home);
   const store = readStore(file);
-  const report = { session, claims: claims.map(({ number, tag, title, place }) => ({ number, tag, title, watch: watch(root, place, tracked) })) };
   writeStore(file, root, { ...store, reports: [report, ...store.reports.filter((r) => r.session !== session)].slice(0, REPORTS_KEPT) });
 }
 

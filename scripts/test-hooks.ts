@@ -161,6 +161,22 @@ test("CROWBAR_RULES env overrides persisted state and malformed state.json fails
   }
 });
 
+test("a state.json that cannot be read is left as it is, and the change is refused", () => {
+  const sb = makeSandbox();
+  try {
+    const stateFile = path.join(sb.home, ".crowbar", "state.json");
+    fs.mkdirSync(path.dirname(stateFile), { recursive: true });
+    const text = '{ "projects": { "/work/shop": "off", } }';
+    fs.writeFileSync(stateFile, text);
+    for (const args of [["off"], ["on"], ["reset"], ["main", "--project"]]) {
+      assert.throws(() => runScript(modeScript, args, { cwd: sb.repoA, home: sb.home }), /invalid JSON in .*state\.json.*Fix or delete/s);
+      assert.equal(fs.readFileSync(stateFile, "utf8"), text);
+    }
+  } finally {
+    sb.cleanup();
+  }
+});
+
 test("invalid mode exits non-zero", () => {
   const sb = makeSandbox();
   try {
@@ -246,6 +262,11 @@ test("answers: a finding the user called not a bug is named to later reviews unt
     write(code);
     send("Fix 2");
     assert.equal(review(), "");
+
+    // An answer that another session gives while a report is being saved is kept.
+    const during = { ...claims[0], get title() { send("Not a bug 2: said meanwhile"); return "Any month"; } };
+    saveReport({ session_id: "s3", cwd: sb.repoA }, [during], sb.home);
+    assert.match(review(), /No paging.*said meanwhile/);
 
     fs.writeFileSync(storePath(sb.repoA, sb.home), "{bad json");
     assert.equal(review(), "");
