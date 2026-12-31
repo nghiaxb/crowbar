@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { isOn } from "./settings.mjs";
 
 const MARK = "<!-- crowbar report page -->";
 const ITEM = /^(\s*)([-*+]|\d{1,4}[.)])\s+(.*)$/;
@@ -464,7 +465,9 @@ export function writeReportPage(file        )             {
 }
 
 /** Whether a finished report opens by itself. VS Code's chat panel does not show the hook's line with the path, so there any report does. */
-export function opensAlone(claims        , entrypoint = "")          {
+export function opensAlone(claims        , env                    = process.env)          {
+  if (!isOn("open_page", env)) return false;
+  const entrypoint = env.CLAUDE_CODE_ENTRYPOINT ?? "";
   // `claude -p` has nobody in front of the screen.
   if (entrypoint.startsWith("sdk")) return false;
   return claims >= (entrypoint === "claude-vscode" ? 1 : OPEN_FROM);
