@@ -23,9 +23,12 @@ function build(rel) {
   const code = stripTypeScriptTypes(source)
     .replace(/[ \t]+$/gm, "")
     // dist/ is flat: "../lib/cut.ts" and "./cut.ts" are both "./cut.mjs" there.
-    .replace(/^((?:import|export)\b.*\bfrom |\} from |.*\bawait import\()"\.{1,2}\/(?:lib\/)?([\w-]+)\.ts"/gm, '$1"./$2.mjs"')
+    .replace(/(\bfrom |\bimport\()"\.{1,2}\/(?:lib\/)?([\w-]+)\.ts"/g, '$1"./$2.mjs"')
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+  // A hook that cannot load ends in silence, so an import the line above does not know must fail here.
+  const missed = /["'`]\.{1,2}\/[^"'`\n]*\.ts["'`]/.exec(code);
+  if (missed) throw new Error(`${rel}: ${missed[0]} would not load from dist/`);
   return code && `// Generated from ${rel} by scripts/build.js. Edit that file, then run the script.\n${code}\n`;
 }
 

@@ -253,3 +253,34 @@ test("answers: a finding the user called not a bug is named to later reviews unt
     sb.cleanup();
   }
 });
+
+test("the hooks that Claude Code and Antigravity are told to run do their job", () => {
+  const sb = makeSandbox();
+  try {
+    const config = (file: string) => JSON.parse(fs.readFileSync(path.join(root, file), "utf8"));
+    // Runs the command as the config has it: node, a quoted script, arguments.
+    const start = (command: string, input: object, cwd = sb.repoA) => {
+      const [, script, args] = /^node "([^"]+)" ?(.*)$/.exec(command.replace("${CLAUDE_PLUGIN_ROOT}", root)) ?? [];
+      const env = { ...process.env, HOME: sb.home, USERPROFILE: sb.home, TEMP: sb.dir, TMP: sb.dir, TMPDIR: sb.dir, CROWBAR_NO_OPEN: "1", CROWBAR_RULES: "on" };
+      return execFileSync(process.execPath, [script, ...args.split(" ").filter(Boolean)], { cwd, env, input: JSON.stringify(input), encoding: "utf8" });
+    };
+    const claude = config("hooks/claude-hooks.json").hooks;
+    const fire = (event: string, input: object = {}) =>
+      start(claude[event][0].hooks[0].command, { hook_event_name: event, session_id: "s1", cwd: sb.repoA, ...input });
+
+    fs.writeFileSync(path.join(sb.repoA, "a.js"), "one\ntwo\nthree\n");
+    assert.match(fire("SessionStart"), /"SessionStart".*# Crowbar/);
+    assert.match(fire("SubagentStart"), /"SubagentStart".*# Crowbar/);
+    assert.match(fire("Stop", { last_assistant_message: "# Review\n\n1. [HIGH] **Wrong total** (`a.js:2`)\n   - **Fix:** x\n" }), /Report page.*report\.html/);
+    assert.match(fire("UserPromptSubmit", { prompt: "Not a bug 1: agreed" }), /remembered as not a bug: 1\./);
+    assert.match(fire("PostToolUse", { tool_name: "Skill", tool_input: { skill: "crowbar:review" } }), /Wrong total.*agreed/);
+    assert.deepEqual(Object.keys(claude).sort(), ["PostToolUse", "SessionStart", "Stop", "SubagentStart", "UserPromptSubmit"]);
+
+    fs.mkdirSync(path.join(sb.repoA, ".crowbar"));
+    fs.writeFileSync(path.join(sb.repoA, ".crowbar", "contracts.md"), "- x\n");
+    // Antigravity starts it in the plugin's folder.
+    assert.match(start(config("hooks.json").crowbar.SessionStart[0].command, { workspacePaths: [sb.repoA] }, root), /contracts\.md maps/);
+  } finally {
+    sb.cleanup();
+  }
+});
