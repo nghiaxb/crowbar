@@ -11,9 +11,8 @@ jobs:
       - run: npx --yes --package=typescript tsc --noEmit
       - run: node scripts/sync-rules.js --check
       - run: node scripts/build.js --check
-      - run: node --test scripts/test-hooks.js
-      - run: node --test scripts/test-next-gen.ts
-  # Everything a user runs, on the oldest Node it supports. tsx only runs the test file, which is TypeScript.
+      - run: node --test scripts/test-hooks.ts scripts/test-next-gen.ts
+  # Everything a user runs, and the rule sync, on the oldest Node it supports. tsx only runs the test files, which are TypeScript.
   old-node:
     runs-on: ubuntu-latest
     steps:
@@ -21,5 +20,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "18"
-      - run: node --test scripts/test-hooks.js
-      - run: npx --yes tsx --test scripts/test-next-gen.ts
+      - run: node scripts/sync-rules.js --check
+      - run: npx --yes tsx --test scripts/test-hooks.ts scripts/test-next-gen.ts

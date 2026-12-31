@@ -1,8 +1,9 @@
+// Generated from hooks/mode.ts by scripts/build.js. Edit that file, then run the script.
 // CLI to inspect or toggle Crowbar's Claude Code always-on rules mode.
 // Usage:
-//   node hooks/mode.js [status]
-//   node hooks/mode.js <on|main|off|reset> [--project]
-const { resolveMode, setMode } = require("./state");
+//   node dist/mode.mjs [status]
+//   node dist/mode.mjs <on|main|off|reset> [--project]
+import { resolveMode, setMode } from "./state.mjs";
 
 const DESCRIPTIONS = {
   on: "ON (main session + subagents)",
@@ -10,7 +11,7 @@ const DESCRIPTIONS = {
   off: "OFF (always-on rules disabled; skills still work)",
 };
 
-function formatStatus(info) {
+function formatStatus(info          )         {
   const lines = [
     `Crowbar always-on rules: ${DESCRIPTIONS[info.mode]}`,
     `Active source: ${info.source} (global: ${info.globalMode}, project: ${info.projectMode || "inherit"})`,
@@ -21,14 +22,14 @@ function formatStatus(info) {
   return lines.join("\n");
 }
 
-function main(argv = process.argv.slice(2)) {
-  const args = [];
+function main(argv           = process.argv.slice(2))       {
+  const args           = [];
   let project = false;
   for (const arg of argv) {
     if (arg === "--project") {
       project = true;
     } else if (arg === "-h" || arg === "--help") {
-      console.log("Usage: node hooks/mode.js [status | on | main | off | reset] [--project]");
+      console.log("Usage: node dist/mode.mjs [status | on | main | off | reset] [--project]");
       process.exit(0);
     } else {
       args.push(arg);
@@ -37,7 +38,7 @@ function main(argv = process.argv.slice(2)) {
 
   const cmd = (args[0] || "status").toLowerCase();
   if (args.length > 1) {
-    console.error("Too many arguments. Usage: node hooks/mode.js [status | on | main | off | reset] [--project]");
+    console.error("Too many arguments. Usage: node dist/mode.mjs [status | on | main | off | reset] [--project]");
     process.exit(1);
   }
 
@@ -45,7 +46,7 @@ function main(argv = process.argv.slice(2)) {
     try {
       setMode(cmd, { project });
     } catch (err) {
-      console.error(err.message);
+      console.error((err         ).message);
       process.exit(1);
     }
   }

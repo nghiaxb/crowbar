@@ -5,11 +5,11 @@ This repo ships rules and skills to coding agents. This file is for changing the
 ## Rules: one source
 
 - Edit the rules only in `skills/crowbar/SKILL.md`, then run `node scripts/sync-rules.js`. It regenerates `rules/crowbar.md` (Antigravity) and `.cursor/rules/crowbar.mdc`; CI runs it with `--check` and fails on a stale copy, so never edit those two by hand.
-- `hooks/rules.js` reads the same source for the Claude Code hook, which injects it at session start and into every subagent. Gemini CLI loads the same file through `contextFileName`.
+- `lib/rules.ts` reads the same source for the Claude Code hook, which injects it at session start and into every subagent. Gemini CLI loads the same file through `contextFileName`.
 
 ## Code: one source
 
-The hooks, the CLI and the MCP server run `dist/*.mjs`, so that they work on Node 18. Edit the TypeScript in `lib/`, `cli/` and `mcp/`, then run `node scripts/build.js` (Node 22.13 or newer) and commit `dist/` with it; CI fails on a stale copy.
+The hooks, the CLI and the MCP server run `dist/*.mjs`, so that they work on Node 18. Edit the TypeScript in `lib/`, `hooks/`, `cli/` and `mcp/`, then run `node scripts/build.js` (Node 22.13 or newer) and commit `dist/` with it; CI fails on a stale copy.
 
 ## Versions
 

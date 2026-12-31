@@ -1,10 +1,10 @@
 // Runs `handle` on the event a hook gets on stdin, prints what it returns and exits. A failure prints nothing.
 // On Windows a host may never close the pipe, so the event is read as soon as it is whole.
-function onInput(handle) {
+export function onInput(handle: (raw: string) => string | null | undefined | Promise<string | null | undefined>): void {
   let raw = "";
   let started = false;
   const exit = () => process.exit(0);
-  const print = (text) => (text ? process.stdout.write(text, exit) : exit());
+  const print = (text: string | null | undefined): unknown => (text ? process.stdout.write(text, exit) : exit());
   process.stdin.setEncoding("utf8");
   process.stdin.on("data", (chunk) => {
     raw += chunk;
@@ -20,5 +20,3 @@ function onInput(handle) {
   process.stdin.on("end", () => started || exit());
   setTimeout(() => started || exit(), 2000);
 }
-
-module.exports = { onInput };

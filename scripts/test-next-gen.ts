@@ -485,7 +485,7 @@ test("report page: the Stop hook makes a page of a report, and stays silent for 
   const fx = makeTempDir();
   try {
     const env = { ...process.env, CROWBAR_NO_OPEN: "1", TMPDIR: fx.dir, TEMP: fx.dir, TMP: fx.dir };
-    const hook = (input: string) => execFileSync(process.execPath, [path.resolve("hooks", "report-page.js")], { input, encoding: "utf8", env });
+    const hook = (input: string) => execFileSync(process.execPath, [path.resolve("dist", "stop-report.mjs")], { input, encoding: "utf8", env });
     const reply = (text: string) => hook(JSON.stringify({ hook_event_name: "Stop", last_assistant_message: text }));
 
     const page = JSON.parse(reply(REPORT)).systemMessage.split(": ").slice(1).join(": ");
@@ -592,7 +592,7 @@ test("report page: the Stop hook answers and exits although the host keeps the p
   const fx = makeTempDir();
   try {
     const env = { ...process.env, CROWBAR_NO_OPEN: "1", TMPDIR: fx.dir, TEMP: fx.dir, TMP: fx.dir };
-    const child = spawn(process.execPath, [path.resolve("hooks", "report-page.js")], { env, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [path.resolve("dist", "stop-report.mjs")], { env, stdio: ["pipe", "pipe", "pipe"] });
     let out = "";
     child.stdout.on("data", (c: Buffer) => (out += c.toString("utf8")));
     const closed = new Promise((resolve) => child.on("close", resolve));

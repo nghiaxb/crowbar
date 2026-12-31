@@ -1,0 +1,61 @@
+// CLI to inspect or toggle Crowbar's Claude Code always-on rules mode.
+// Usage:
+//   node dist/mode.mjs [status]
+//   node dist/mode.mjs <on|main|off|reset> [--project]
+import { resolveMode, setMode } from "../lib/state.ts";
+import type { ModeInfo } from "../lib/state.ts";
+
+const DESCRIPTIONS = {
+  on: "ON (main session + subagents)",
+  main: "MAIN only (main session; subagents skipped)",
+  off: "OFF (always-on rules disabled; skills still work)",
+};
+
+function formatStatus(info: ModeInfo): string {
+  const lines = [
+    `Crowbar always-on rules: ${DESCRIPTIONS[info.mode]}`,
+    `Active source: ${info.source} (global: ${info.globalMode}, project: ${info.projectMode || "inherit"})`,
+    `Project: ${info.project}`,
+    `State file: ${info.stateFile}${info.stateExists ? "" : " (default, not created)"}`,
+  ];
+  for (const w of info.warnings) lines.push(`Warning: ${w}`);
+  return lines.join("\n");
+}
+
+function main(argv: string[] = process.argv.slice(2)): void {
+  const args: string[] = [];
+  let project = false;
+  for (const arg of argv) {
+    if (arg === "--project") {
+      project = true;
+    } else if (arg === "-h" || arg === "--help") {
+      console.log("Usage: node dist/mode.mjs [status | on | main | off | reset] [--project]");
+      process.exit(0);
+    } else {
+      args.push(arg);
+    }
+  }
+
+  const cmd = (args[0] || "status").toLowerCase();
+  if (args.length > 1) {
+    console.error("Too many arguments. Usage: node dist/mode.mjs [status | on | main | off | reset] [--project]");
+    process.exit(1);
+  }
+
+  if (cmd !== "status") {
+    try {
+      setMode(cmd, { project });
+    } catch (err) {
+      console.error((err as Error).message);
+      process.exit(1);
+    }
+  }
+
+  const info = resolveMode();
+  console.log(formatStatus(info));
+  if (cmd !== "status") {
+    console.log("Note: applies to new subagents immediately, and to the main session after /clear, /compact, or restart.");
+  }
+}
+
+main();
