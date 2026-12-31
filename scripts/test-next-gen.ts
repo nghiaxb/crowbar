@@ -575,9 +575,10 @@ test("report page: claims in a table are cards too, and other tables stay tables
 });
 
 test("report page: a long report opens by itself, and in VS Code any report does", () => {
-  assert.deepEqual([9, 10].map((n) => opensAlone(n, "cli")), [false, true]);
-  assert.deepEqual([0, 1].map((n) => opensAlone(n, "claude-vscode")), [false, true]);
-  assert.deepEqual([opensAlone(10), opensAlone(50, "sdk-cli")], [true, false]);
+  assert.deepEqual([9, 10].map((n) => opensAlone(n, { CLAUDE_CODE_ENTRYPOINT: "cli" })), [false, true]);
+  assert.deepEqual([0, 1].map((n) => opensAlone(n, { CLAUDE_CODE_ENTRYPOINT: "claude-vscode" })), [false, true]);
+  assert.deepEqual(["false", "true"].map((v) => opensAlone(50, { CLAUDE_PLUGIN_OPTION_OPEN_PAGE: v })), [false, true]);
+  assert.deepEqual([opensAlone(10, {}), opensAlone(50, { CLAUDE_CODE_ENTRYPOINT: "sdk-cli" })], [true, false]);
 });
 
 test("report page: the page names the language of its prose", () => {

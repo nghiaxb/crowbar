@@ -8,5 +8,25 @@
   "license": "MIT",
   "keywords": ["guidelines", "best-practices", "coding", "workflow", "mcp"],
   "hooks": "./hooks/claude-hooks.json",
-  "mcpServers": "./.mcp.json"
+  "mcpServers": "./.mcp.json",
+  "userConfig": {
+    "report_page": {
+      "type": "boolean",
+      "title": "Report page",
+      "description": "Turn each review or scan report into an HTML page where you filter the findings and pick which to fix. A script builds it, so it costs no tokens.",
+      "default": true
+    },
+    "open_page": {
+      "type": "boolean",
+      "title": "Open the page by itself",
+      "description": "In VS Code after every report, in the terminal from 10 findings on. When off, the page is still made in your temp folder; the terminal shows its path, VS Code does not.",
+      "default": true
+    },
+    "remember_answers": {
+      "type": "boolean",
+      "title": "Remember \"Not a bug\"",
+      "description": "Later reviews of the project do not raise a finding you answered with \"Not a bug\" until that code changes. For this, your answers and the findings of the last 5 reports are kept in ~/.crowbar/answers/ on this machine. When off, nothing more is stored; what is there stays unused, and counts again when you turn it on.",
+      "default": true
+    }
+  }
 }

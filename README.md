@@ -62,7 +62,7 @@ With Crowbar, the agent works like one:
 - **Subagents** (`agents/`), which `review` hands work to: `crowbar-reviewer` reviews with fresh eyes and no edit tools, `crowbar-screen-walker` walks the changed screens.
 - **MCP tools** (`mcp/crowbar-server.js`, also as `cli/crowbar.js`; no dependencies): `crowbar_hotspot_churn` finds the files changed and fixed most, and `crowbar_cut` undoes one refactoring step, only in the files you name and with a backup.
 
-- **Report page** (Claude Code): when a `review` or `scan` report ends, or a list of its claims was verified, a hook turns it into an HTML page in your temp folder and shows its path; with 10 claims or more, or in VS Code, which does not show the path, it also opens it. Its sidebar lists the claims: filter by level, tick the ones to answer, choose Fix, Explain or Not a bug with a note if you like, and paste the copied text ("Fix 1, 3") into the chat. A script builds the page from the report in the chat, so it costs no tokens, and the page loads nothing from the network. Set `CROWBAR_NO_OPEN=1` to never open it. In other agents, save the report to a file and run `node cli/crowbar.js report FILE.md`.
+- **Report page** (Claude Code): when a `review` or `scan` report ends, or a list of its claims was verified, a hook turns it into an HTML page in your temp folder and shows its path; with 10 claims or more, or in VS Code, which does not show the path, it also opens it. Its sidebar lists the claims: filter by level, tick the ones to answer, choose Fix, Explain or Not a bug with a note if you like, and paste the copied text ("Fix 1, 3") into the chat. A script builds the page from the report in the chat, so it costs no tokens, and the page loads nothing from the network. To have no page, or one that does not open by itself, see [settings](#settings). In other agents, save the report to a file and run `node cli/crowbar.js report FILE.md`.
 - **Remembered answers** (Claude Code): paste "Not a bug 2: the reason" after a report, and later reviews and scans of the project do not raise that claim again. It holds while the code at that line stays the same; once it changes, the claim can come back. Kept on your machine in `~/.crowbar/answers/`, never in the repo; "Fix 2" in the same session takes it back.
 
 The skills point to each other, as suggestions you choose to run (`contracts` stands apart: its map serves them all):
@@ -87,6 +87,14 @@ scan ──structural refactor──► grill ──settled plan──► build 
 From a local folder, give its path instead of `nghiaxb/crowbar`. The hooks and the MCP tools need `node` 18 or newer on `PATH`, and the MCP tools `git`; without them the skills still work. There is no `npm install` or build step. If you already keep similar rules in `~/.claude/CLAUDE.md`, remove them there so the agent does not read them twice.
 
 To check or toggle always-on rules without uninstalling the plugin (keeping `review`, `grill`, `diagnose`, `scan`, `contracts` and `pry` available), run `/crowbar:mode status|on|main|off|reset` (add `--project` for the current repo only), or set `CROWBAR_RULES=on|main|off` in your shell or `.claude/settings.json`. State is stored in `~/.crowbar/state.json` outside your repos.
+
+#### Settings
+
+`/plugin configure crowbar@crowbar`, or Manage Plugins in VS Code, has three switches, all on at first. A change counts from the next session:
+
+- **Report page**: turn each review or scan report into a page.
+- **Open the page by itself**: when off, the page is made but not opened. `CROWBAR_NO_OPEN=1` does the same. VS Code does not show where the page is, so there turn off the report page instead.
+- **Remember "Not a bug"**: your answers and the findings of the last 5 reports are kept in `~/.crowbar/answers/`. When off, nothing more is stored; what is there stays unused, and counts again when you turn it on. Delete the folder to forget it all.
 
 ### Other agents
 
