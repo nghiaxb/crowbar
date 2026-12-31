@@ -305,3 +305,32 @@ test("the hooks that Claude Code and Antigravity are told to run do their job", 
     sb.cleanup();
   }
 });
+
+test("each switch of the plugin's form turns off its own part only", () => {
+  const settings = JSON.parse(fs.readFileSync(path.join(root, ".claude-plugin", "plugin.json"), "utf8")).userConfig;
+  const report = "# Review\n\n1. [HIGH] **Wrong total** (`a.js:2`)\n   - **Fix:** x\n";
+  // What a session does with a report, an answer to it and the next review: makes a page, remembers.
+  const session = (off: string[]) => {
+    const sb = makeSandbox();
+    try {
+      fs.writeFileSync(path.join(sb.repoA, "a.js"), "one\ntwo\nthree\n");
+      const env: NodeJS.ProcessEnv = { ...process.env, HOME: sb.home, USERPROFILE: sb.home, TEMP: sb.dir, TMP: sb.dir, TMPDIR: sb.dir, CROWBAR_NO_OPEN: "1" };
+      for (const key of Object.keys(settings)) env[`CLAUDE_PLUGIN_OPTION_${key.toUpperCase()}`] = String(!off.includes(key));
+      const run = (script: string, input: object) =>
+        execFileSync(process.execPath, [path.join(dist, script)], { cwd: sb.repoA, env, input: JSON.stringify({ session_id: "s1", cwd: sb.repoA, ...input }), encoding: "utf8" });
+      const said = run("stop-report.mjs", { last_assistant_message: report });
+      run("remember-answers.mjs", { hook_event_name: "UserPromptSubmit", prompt: "Not a bug 1" });
+      const next = run("remember-answers.mjs", { hook_event_name: "UserPromptSubmit", prompt: "/crowbar:review" });
+      const pages = fs.readdirSync(sb.dir).filter((f) => f.startsWith("crowbar-report-")).length;
+      return { page: pages === 1 && said.includes("Report page"), remembers: next.includes("Wrong total"), stored: fs.existsSync(path.join(sb.home, ".crowbar")) };
+    } finally {
+      sb.cleanup();
+    }
+  };
+  assert.deepEqual(Object.values(settings).map((s) => (s as { default: boolean }).default), [true, true, true]);
+  assert.deepEqual(session([]), { page: true, remembers: true, stored: true });
+  assert.deepEqual(session(["open_page"]), { page: true, remembers: true, stored: true });
+  assert.deepEqual(session(["report_page"]), { page: false, remembers: true, stored: true });
+  assert.deepEqual(session(["remember_answers"]), { page: true, remembers: false, stored: false });
+  assert.deepEqual(session(["report_page", "remember_answers"]), { page: false, remembers: false, stored: false });
+});
