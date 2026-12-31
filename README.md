@@ -27,6 +27,10 @@ With Crowbar, the agent works like one:
 - **Pull every nail**: a rename or a removal leaves no trace in code, config,
   docs or comments. What others depend on (a public API, stored data, a CLI
   flag) stays as it is: the agent asks you how to migrate.
+- **Use what's in the toolbox**: the branch's own patterns and helpers first, then
+  the standard library, then an installed package, new code last.
+- **Stop nailing boards on**: after a second failed fix, it brings you the root
+  cause and the design change it needs, not a third patch.
 - **Leave the other rooms alone** (the limits): the bar is how well, not how
   much. Every changed line traces to your request, and a bigger win outside it
   comes to you as a suggestion.
