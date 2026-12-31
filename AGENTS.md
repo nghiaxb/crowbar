@@ -17,6 +17,8 @@ Each agent has its own manifest with a `version`: `.claude-plugin/plugin.json`, 
 
 Bump the version when users would notice the change (a skill or a rule added, changed or removed), not for wording or README edits: installed plugins use it to see that an update exists. Then publish a release for it: `gh release create v<version> --generate-notes`.
 
+Which number: a new skill or feature raises the middle one (0.4.1 to 0.5.0); everything else, such as a fix or wider support, raises the last (0.4.1 to 0.4.2).
+
 ## Skills
 
 - Adding, renaming or removing a skill: update "What's inside" and the hand-off diagram in `README.md`, and the suggestions in the other skills that name it (as "the crowbar `<name>` skill", which reads right in every agent, unlike Claude Code's `/crowbar:<name>`). The manifests pick up `skills/` on their own.
