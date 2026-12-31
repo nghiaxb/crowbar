@@ -54,4 +54,4 @@ Then write the **settled plan**:
 - **Proof**: the tests and checks.
 - **Open**: risks and undecided points, each with who decides.
 
-When the project keeps decision records (ADRs, `docs/decisions`, `.crowbar/contracts.md`), update the record on this subject in place, so only the current decision remains. When the settled plan untangles heavily patched legacy code, suggest the crowbar `pry` skill to execute it behind characterization tests. Ask the user to confirm the settled plan before anything is built.
+When the project keeps decision records (ADRs, `docs/decisions`), update the record on this subject in place, so only the current decision remains. When the settled plan untangles heavily patched legacy code, suggest the crowbar `pry` skill to execute it behind characterization tests. Ask the user to confirm the settled plan before anything is built.
