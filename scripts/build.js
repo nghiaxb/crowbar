@@ -1,5 +1,5 @@
-// Writes dist/*.mjs, the JavaScript that the hooks, the CLI and the MCP server run, from the TypeScript in lib/, cli/
-// and mcp/: the same code without its types, so that it runs on Node 18. Plugins are installed as a copy of the repo with
+// Writes dist/*.mjs, the JavaScript that the hooks, the CLI and the MCP server run, from the TypeScript in lib/, hooks/,
+// cli/ and mcp/: the same code without its types, so that it runs on Node 18. Plugins are installed as a copy of the repo with
 // no build step, so dist/ is committed.
 //   node scripts/build.js          write it (needs Node 22.13 or newer)
 //   node scripts/build.js --check  exit 1 if it is out of date (CI)
@@ -23,14 +23,14 @@ function build(rel) {
   const code = stripTypeScriptTypes(source)
     .replace(/[ \t]+$/gm, "")
     // dist/ is flat: "../lib/cut.ts" and "./cut.ts" are both "./cut.mjs" there.
-    .replace(/^((?:import|export)\b.*\bfrom |\} from )"\.{1,2}\/(?:lib\/)?([\w-]+)\.ts";$/gm, '$1"./$2.mjs";')
+    .replace(/^((?:import|export)\b.*\bfrom |\} from |.*\bawait import\()"\.{1,2}\/(?:lib\/)?([\w-]+)\.ts"/gm, '$1"./$2.mjs"')
     .replace(/\n{3,}/g, "\n\n")
     .trim();
   return code && `// Generated from ${rel} by scripts/build.js. Edit that file, then run the script.\n${code}\n`;
 }
 
 const files = new Map();
-for (const dir of ["lib", "cli", "mcp"]) {
+for (const dir of ["lib", "hooks", "cli", "mcp"]) {
   for (const name of fs.readdirSync(path.join(root, dir))) {
     if (!name.endsWith(".ts") || name.endsWith(".d.ts")) continue;
     const out = name.replace(/\.ts$/, ".mjs");

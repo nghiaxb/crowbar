@@ -4,7 +4,7 @@
 //   node scripts/sync-rules.js --check  exit 1 if any is out of date (CI)
 const fs = require("fs");
 const path = require("path");
-const rules = require("../hooks/rules");
+const { rules } = require("../dist/rules.mjs");
 
 const root = path.join(__dirname, "..");
 const note =

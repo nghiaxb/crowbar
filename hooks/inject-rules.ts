@@ -1,23 +1,25 @@
 // Injects the core rules into the main session and subagents according to Crowbar's mode, and points the main
 // session to the project's data map.
-// Usage: node inject-rules.js <SessionStart|SubagentStart>. The event comes as an argument
+// Usage: node dist/inject-rules.mjs <SessionStart|SubagentStart>. The event comes as an argument
 // because reading stdin can hang on Windows.
-const rules = require("./rules");
-const { mapPointer } = require("./data-map");
-const { resolveMode } = require("./state");
+import { mapPointer } from "../lib/data-map.ts";
+import { rules } from "../lib/rules.ts";
+import { resolveMode } from "../lib/state.ts";
+import type { ModeInfo } from "../lib/state.ts";
 
 const event = process.argv[2] || "SessionStart";
 const info = resolveMode();
 
 // The command that turns the rules back on depends on which setting turned them off.
 const REENABLE = {
+  default: "run /crowbar:mode on",
   project: "run /crowbar:mode reset --project",
   env: "unset CROWBAR_RULES",
   global: "run /crowbar:mode on",
 };
 
 // Shown only when the rules are not fully on, or something is wrong, so a quiet start means ON.
-function sessionBanner(info) {
+function sessionBanner(info: ModeInfo): string | null {
   const suffix = info.source === "default" ? "" : ` (${info.source})`;
   const warn = info.warnings.length ? ` [warning: ${info.warnings.join("; ")}]` : "";
   if (info.mode === "on") return warn ? `Crowbar rules: ON${suffix}${warn}` : null;
@@ -35,7 +37,7 @@ if (event === "SubagentStart") {
   process.exit(0);
 }
 
-const payload = {};
+const payload: { systemMessage?: string; hookSpecificOutput?: object } = {};
 const banner = sessionBanner(info);
 if (banner) payload.systemMessage = banner;
 if (info.mode === "on" || info.mode === "main") {

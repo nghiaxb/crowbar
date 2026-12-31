@@ -1,13 +1,17 @@
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
-const { execFileSync } = require("node:child_process");
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { onEvent, saveReport, storePath } from "../lib/answers.ts";
 
-const root = path.join(__dirname, "..");
-const modeScript = path.join(root, "hooks", "mode.js");
-const injectScript = path.join(root, "hooks", "inject-rules.js");
+// The hooks are tested as the hosts run them: built.
+const dist = fileURLToPath(new URL("../dist/", import.meta.url));
+const root = path.dirname(dist);
+const modeScript = path.join(dist, "mode.mjs");
+const injectScript = path.join(dist, "inject-rules.mjs");
 
 function makeSandbox() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "crowbar-hooks-"));
@@ -26,8 +30,8 @@ function makeSandbox() {
   };
 }
 
-function runScript(script, args, { cwd, home, extraEnv = {} }) {
-  const env = { ...process.env, HOME: home, USERPROFILE: home, ...extraEnv };
+function runScript(script: string, args: string[], { cwd, home, extraEnv = {} }: { cwd: string; home: string; extraEnv?: NodeJS.ProcessEnv }): string {
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, ...extraEnv };
   if (!("CROWBAR_RULES" in extraEnv)) delete env.CROWBAR_RULES;
   return execFileSync(process.execPath, [script, ...args], {
     cwd,
@@ -174,9 +178,9 @@ test("a repo with a data map gets a pointer to it on every host, and none when t
   try {
     const context = () => JSON.parse(runScript(injectScript, ["SessionStart"], { cwd: sb.repoA, home: sb.home })).hookSpecificOutput.additionalContext;
     // Antigravity and Cursor start the hook in the plugin's folder and name the project in the payload.
-    const host = (payload, env = {}) =>
+    const host = (payload: object, env: NodeJS.ProcessEnv = {}) =>
       JSON.parse(
-        execFileSync(process.execPath, [path.join(root, "hooks", "data-map.js")], {
+        execFileSync(process.execPath, [path.join(dist, "point-to-map.mjs")], {
           cwd: root,
           env: { ...process.env, HOME: sb.home, USERPROFILE: sb.home, ...env },
           input: JSON.stringify(payload),
@@ -201,10 +205,9 @@ test("a repo with a data map gets a pointer to it on every host, and none when t
 test("answers: a finding the user called not a bug is named to later reviews until its code changes", () => {
   const sb = makeSandbox();
   try {
-    const { onEvent, saveReport, storePath } = require("../hooks/answers");
     const code = ["function a() {", "  return 1;", "}", "", "function load(month) {", "  return db.all(month);", "}", "", "function b() {", "  return 2;", "}"];
     const file = path.join(sb.repoA, "src", "monthly.js");
-    const write = (lines) => fs.writeFileSync(file, lines.join("\n"));
+    const write = (lines: string[]) => fs.writeFileSync(file, lines.join("\n"));
     fs.mkdirSync(path.dirname(file));
     execFileSync("git", ["init", "-q", sb.repoA]);
     write(code);
@@ -215,15 +218,15 @@ test("answers: a finding the user called not a bug is named to later reviews unt
       { number: 3, tag: "LOW", title: "No place", place: "" },
       { number: 4, tag: "LOW", title: "Outside", place: "../../secret.js:1" },
     ];
-    const send = (prompt, session_id = "s1") =>
-      onEvent({ hook_event_name: "UserPromptSubmit", prompt, session_id, cwd: sb.repoA }, sb.home)?.hookSpecificOutput.additionalContext;
+    const send = (prompt: string, session_id = "s1") =>
+      onEvent({ hook_event_name: "UserPromptSubmit", prompt, session_id, cwd: sb.repoA }, sb.home)?.hookSpecificOutput.additionalContext ?? "";
     const review = () => send("/crowbar:review", "s2");
 
     saveReport({ session_id: "s1", cwd: sb.repoA }, claims, sb.home);
-    assert.equal(review(), undefined);
+    assert.equal(review(), "");
     // Numbers belong to the session that saw the report, and a sentence is not an answer.
-    assert.equal(send("Not a bug 2: 300 rows at most", "s9"), undefined);
-    assert.equal(send("is this not a bug 2 really"), undefined);
+    assert.equal(send("Not a bug 2: 300 rows at most", "s9"), "");
+    assert.equal(send("is this not a bug 2 really"), "");
 
     const told = send("Fix 1\nNot a bug 2: 300 rows at most\nNot a bug 3, 4");
     assert.match(told, /not a bug: 2\./);
@@ -231,21 +234,21 @@ test("answers: a finding the user called not a bug is named to later reviews unt
     assert.match(review(), /- \[MEDIUM\] No paging \(monthly\.js:6\) \(src\/monthly\.js\)\. The user's reason: 300 rows at most/);
     assert.doesNotMatch(review(), /Any month/);
     // The same list when the agent loads the skill itself, and nothing for another skill or project.
-    const skill = (name, cwd) => onEvent({ hook_event_name: "PostToolUse", tool_name: "Skill", tool_input: { skill: name }, cwd }, sb.home);
-    assert.match(skill("crowbar:review", path.join(sb.repoA, "src")).hookSpecificOutput.additionalContext, /No paging/);
+    const skill = (name: string, cwd: string) => onEvent({ hook_event_name: "PostToolUse", tool_name: "Skill", tool_input: { skill: name }, cwd }, sb.home);
+    assert.match(skill("crowbar:review", path.join(sb.repoA, "src"))?.hookSpecificOutput.additionalContext ?? "", /No paging/);
     assert.equal(skill("crowbar:grill", sb.repoA), null);
     assert.equal(skill("crowbar:review", sb.repoB), null);
 
     write(["// moved", "", ...code]);
     assert.match(review(), /No paging/);
     write(code.map((l) => l.replace("db.all(month)", "db.all()")));
-    assert.equal(review(), undefined);
+    assert.equal(review(), "");
     write(code);
     send("Fix 2");
-    assert.equal(review(), undefined);
+    assert.equal(review(), "");
 
     fs.writeFileSync(storePath(sb.repoA, sb.home), "{bad json");
-    assert.equal(review(), undefined);
+    assert.equal(review(), "");
   } finally {
     sb.cleanup();
   }

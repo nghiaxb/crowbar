@@ -19,12 +19,12 @@ Check or change whether Crowbar injects its always-on rules automatically. On-de
 
 1. Determine the command from the user's request (`status` when they only ask to check). Add `--project` only when they ask to change it for this repo/project alone.
 2. In Claude Code, run the bundled script located two levels above this skill file:
-   `node "<skill-dir>/../../hooks/mode.js" <status|on|main|off|reset> [--project]`
+   `node "<skill-dir>/../../dist/mode.mjs" <status|on|main|off|reset> [--project]`
 3. Report the output plainly, quoting the mode and source as printed: effective mode, source (`env`, `project`, `global`, or `default`), and—when changed—that it applies immediately to new subagents and to the main session after `/clear`, `/compact`, or restart.
 
 ## Other agents
 
-`hooks/mode.js` controls only Claude Code's plugin hook. If you are not running inside Claude Code, say so plainly and tell the user where always-on is checked and toggled on their agent:
+`dist/mode.mjs` controls only Claude Code's plugin hook. If you are not running inside Claude Code, say so plainly and tell the user where always-on is checked and toggled on their agent:
 
 - **Antigravity**: `agy plugin disable crowbar` or `enable crowbar`, which turns the rules, skills, subagents, hooks and MCP tools off or on together.
 - **Cursor**: `alwaysApply` in `.cursor/rules/crowbar.mdc`.

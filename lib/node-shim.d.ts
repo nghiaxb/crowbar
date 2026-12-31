@@ -29,15 +29,18 @@ declare const process: {
   env: NodeJS.ProcessEnv;
   platform: string;
   execPath: string;
+  pid: number;
   cwd(): string;
   exit(code?: number): never;
   stdin: {
     on(event: "data", listener: (chunk: Buffer) => void): void;
     on(event: "end" | "error" | "close", listener: (err?: Error) => void): void;
+    once(event: "end", listener: () => void): void;
+    setEncoding(encoding: "utf8"): void;
     resume(): void;
   };
   stdout: {
-    write(chunk: string | Uint8Array): boolean;
+    write(chunk: string | Uint8Array, done?: () => void): boolean;
   };
   stderr: {
     write(chunk: string | Uint8Array): boolean;
@@ -60,8 +63,9 @@ declare module "node:fs" {
   function utimesSync(path: string, atime: Date | number, mtime: Date | number): void;
   function readFileSync(path: string): Buffer;
   function readFileSync(path: string, encoding: "utf8"): string;
-  function writeFileSync(path: string, data: string | Uint8Array, encoding?: "utf8"): void;
-  function mkdirSync(path: string, options?: { recursive?: boolean }): void;
+  function writeFileSync(path: string, data: string | Uint8Array, options?: "utf8" | { mode?: number }): void;
+  function renameSync(from: string, to: string): void;
+  function mkdirSync(path: string, options?: { recursive?: boolean; mode?: number }): void;
   function readdirSync(path: string): string[];
   function unlinkSync(path: string): void;
   function rmSync(path: string, options?: { recursive?: boolean; force?: boolean }): void;
@@ -74,6 +78,7 @@ declare module "node:fs" {
     utimesSync: typeof utimesSync;
     readFileSync: typeof readFileSync;
     writeFileSync: typeof writeFileSync;
+    renameSync: typeof renameSync;
     mkdirSync: typeof mkdirSync;
     readdirSync: typeof readdirSync;
     unlinkSync: typeof unlinkSync;
@@ -101,6 +106,7 @@ declare module "node:path" {
     relative: typeof relative;
     isAbsolute: typeof isAbsolute;
     sep: string;
+    posix: { normalize(p: string): string };
   };
   export default _default;
 }
@@ -136,6 +142,7 @@ declare module "node:child_process" {
     input?: string | Uint8Array;
     stdio?: unknown;
     shell?: boolean | string;
+    windowsHide?: boolean;
   }
   interface ChildProcess {
     unref(): void;

@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/inject-rules.js\" SessionStart"
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/dist/inject-rules.mjs\" SessionStart"
           }
         ]
       }
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/inject-rules.js\" SubagentStart"
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/dist/inject-rules.mjs\" SubagentStart"
           }
         ]
       }
@@ -26,7 +26,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/report-page.js\"",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/dist/stop-report.mjs\"",
             "timeout": 10
           }
         ]
@@ -37,7 +37,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/answers.js\"",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/dist/remember-answers.mjs\"",
             "timeout": 10
           }
         ]
@@ -49,7 +49,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/answers.js\"",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/dist/remember-answers.mjs\"",
             "timeout": 10
           }
         ]
