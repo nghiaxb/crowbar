@@ -16,7 +16,7 @@ async function main() {
   const targets = {
     "rules/crowbar.md": "---\ntrigger: always_on\n---\n\n" + body,
     ".cursor/rules/crowbar.mdc":
-      "---\ndescription: Crowbar engineering rules: trace the data, change in one sweep, verify against an independent source.\nalwaysApply: true\n---\n\n" +
+      "---\ndescription: Crowbar engineering rules: aim for the result that looks out of reach, stay inside the request, prove it.\nalwaysApply: true\n---\n\n" +
       body,
   };
 
